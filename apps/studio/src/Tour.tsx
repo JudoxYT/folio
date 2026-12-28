@@ -12,15 +12,25 @@ const STEPS: { sel: string; title: string; text: string; side: 'right' | 'left' 
   { sel: '.vs-publish', side: 'bottom', title: 'Online zetten', text: 'Klaar? Met Publiceren maak je de site. Via het pijltje ernaast zet je hem online. Druk op ? voor alle sneltoetsen.' },
 ];
 
+// Onthouden in localStorage én een cookie: een cookie hangt niet aan de poort,
+// dus de rondleiding blijft weg na een herstart en bij elke andere site in Folio.
+function seen(): boolean {
+  if (document.cookie.split('; ').includes(`${KEY}=1`)) return true;
+  try { return !!localStorage.getItem(KEY); } catch { return false; }
+}
+function markSeen() {
+  document.cookie = `${KEY}=1; max-age=315360000; path=/; SameSite=Lax`;
+  try { localStorage.setItem(KEY, '1'); } catch { /* geen opslag */ }
+}
+
 export function Tour() {
   const [step, setStep] = useState<number | null>(null);
   const [rect, setRect] = useState<DOMRect | null>(null);
 
   useEffect(() => {
     if (edition.edition !== 'folio') return;
-    try {
-      if (localStorage.getItem(KEY)) return;
-    } catch {
+    if (seen()) {
+      markSeen(); // oude installaties: ook de cookie zetten
       return;
     }
     const t = setTimeout(() => setStep(0), 900);
@@ -39,7 +49,7 @@ export function Tour() {
   if (step === null) return null;
   const s = STEPS[step];
   const done = () => {
-    try { localStorage.setItem(KEY, '1'); } catch { /* geen opslag */ }
+    markSeen();
     setStep(null);
   };
   const last = step === STEPS.length - 1;

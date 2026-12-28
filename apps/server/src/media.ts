@@ -4,9 +4,22 @@ import { spawn } from 'node:child_process';
 import sharp from 'sharp';
 import { uid, sanitizeSvg, type Asset } from '@vystara/core';
 import { config, paths } from './config.js';
-import { saveAsset, getAsset, deleteAssetRow } from './db.js';
+import { saveAsset, getAsset, deleteAssetRow, listAssets } from './db.js';
 
-const IMAGE_WIDTHS = [480, 960, 1600, 2400];
+const IMAGE_WIDTHS = [480, 960, 1440, 1920, 2560, 3200];
+const MAX_IMAGE = 3200;
+const VIDEO_MAX = 2560;
+
+/** Welke breedtes een foto krijgt: de vaste stappen tot het origineel, plus het origineel zelf (tot 3200). */
+function targetWidths(width: number | null | undefined): number[] {
+  if (!width) return [...IMAGE_WIDTHS];
+  const top = Math.min(width, MAX_IMAGE);
+  const w = IMAGE_WIDTHS.filter((x) => x < top);
+  // Een stap die bijna even groot is als het origineel voegt niets toe.
+  if (w.length && top - w[w.length - 1] < 160) w.pop();
+  w.push(top);
+  return w;
+}
 
 // Alle gangbare foto- en videoformaten. Onbekende extensies worden met ffprobe herkend.
 const IMAGE_EXT = ['jpg', 'jpeg', 'jfif', 'pjpeg', 'png', 'apng', 'webp', 'avif', 'gif', 'svg', 'heic', 'heif', 'tif', 'tiff', 'bmp', 'ico', 'jxl'];
@@ -173,11 +186,9 @@ async function processImage(asset: Asset, file: string, ext: string) {
   const rotated = await sharp(src).rotate().metadata().catch(() => meta);
   asset.width = rotated.autoOrient?.width ?? meta.width ?? null;
   asset.height = rotated.autoOrient?.height ?? (ext === 'gif' ? meta.pageHeight : meta.height) ?? null;
-  const widths = IMAGE_WIDTHS.filter((w) => !asset.width || w <= asset.width);
-  if (!widths.length && asset.width) widths.push(asset.width);
-  for (const w of widths) {
+  for (const w of targetWidths(asset.width)) {
     const out = path.join(dir, `${w}.webp`);
-    await sharp(src, { animated: ext === 'gif' }).rotate().resize({ width: w, withoutEnlargement: true }).webp({ quality: 82, effort: 4 }).toFile(out);
+    await sharp(src, { animated: ext === 'gif' }).rotate().resize({ width: w, withoutEnlargement: true }).webp({ quality: 84, effort: 4, smartSubsample: true }).toFile(out);
     asset.variants.push({ width: w, url: `/media/${asset.id}/${w}.webp`, type: 'image/webp' });
   }
   // Niet-webformaten (HEIC, TIFF, BMP, ...): de grootste WebP wordt het "origineel" dat browsers tonen.
@@ -199,7 +210,7 @@ async function gifToVideo(asset: Asset, file: string) {
 
 /**
  * Elk videoformaat → web-versie(s) + poster. Draait op de achtergrond.
- * - Altijd: MP4 (H.264, max 1920 breed, faststart) — speelt overal af.
+ * - Altijd: MP4 (H.264, max 2560 breed, faststart) — speelt overal af.
  * - Met transparantie (bv. ProRes 4444, WebM met alfa): ook WebM VP9 met alfa, die gaat voor.
  * - Met VIDEO_WEBM=1: ook een WebM (VP9) voor kleinere bestanden in moderne browsers.
  */
@@ -234,13 +245,13 @@ async function processVideo(asset: Asset, file: string) {
 
   const posterPng = path.join(dir, 'poster.png');
   await run(config.ffmpeg, ['-y', '-ss', String(Math.min(1, duration / 2)), ...dec, '-i', file, '-frames:v', '1', posterPng]);
-  await sharp(posterPng).resize({ width: 1920, withoutEnlargement: true }).webp({ quality: 80, alphaQuality: 90 }).toFile(path.join(dir, 'poster.webp'));
+  await sharp(posterPng).resize({ width: VIDEO_MAX, withoutEnlargement: true }).webp({ quality: 80, alphaQuality: 90 }).toFile(path.join(dir, 'poster.webp'));
   fs.rmSync(posterPng);
 
   const web = path.join(dir, 'web.mp4');
   await run(config.ffmpeg, [
     '-y', '-i', file,
-    '-vf', "scale='min(1920,iw)':-2",
+    '-vf', "scale='min(2560,iw)':-2",
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-b:a', '128k',
     '-movflags', '+faststart',
@@ -251,13 +262,13 @@ async function processVideo(asset: Asset, file: string) {
   if (alpha || process.env.VIDEO_WEBM === '1') {
     const webm = path.join(dir, 'web.webm');
     await run(config.ffmpeg, [
-      '-y', ...dec, '-i', file, '-vf', "scale='min(1920,iw)':-2",
+      '-y', ...dec, '-i', file, '-vf', "scale='min(2560,iw)':-2",
       '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '32', '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1',
       '-pix_fmt', alpha ? 'yuva420p' : 'yuv420p', '-c:a', 'libopus', '-b:a', '96k', webm,
     ]);
-    variants.push({ width: Math.min(1920, width ?? 1920), url: `/media/${asset.id}/web.webm`, type: 'video/webm' });
+    variants.push({ width: Math.min(VIDEO_MAX, width ?? VIDEO_MAX), url: `/media/${asset.id}/web.webm`, type: 'video/webm' });
   }
-  variants.push({ width: Math.min(1920, width ?? 1920), url: `/media/${asset.id}/web.mp4`, type: 'video/mp4' });
+  variants.push({ width: Math.min(VIDEO_MAX, width ?? VIDEO_MAX), url: `/media/${asset.id}/web.mp4`, type: 'video/mp4' });
 
   const cur = getAsset(asset.id);
   if (!cur) return; // intussen verwijderd
@@ -268,4 +279,52 @@ export function deleteAsset(id: string) {
   if (!/^a_[a-z0-9]+$/.test(id)) return;
   fs.rmSync(path.join(paths.media, id), { recursive: true, force: true });
   deleteAssetRow(id);
+}
+
+/**
+ * Foto's van vóór 0.1.6 kregen te weinig en te kleine versies (max 2400, vaak maar 1600).
+ * Bij het opstarten worden de ontbrekende breedtes één voor één bijgemaakt uit het origineel.
+ * Bestaande versies blijven staan, dus oude gepubliceerde pagina's blijven werken.
+ */
+export async function upgradeImages(): Promise<number> {
+  let done = 0;
+  for (const a of listAssets()) {
+    if (a.kind !== 'image' || a.status !== 'ready' || a.mime === 'image/svg+xml' || a.mime === 'image/gif') continue;
+    const dir = path.join(paths.media, a.id);
+    const orig = fs.existsSync(dir) ? fs.readdirSync(dir).find((f) => f.startsWith('original.')) : undefined;
+    if (!orig) continue;
+    const have = new Set(a.variants.filter((v) => v.type === 'image/webp').map((v) => v.width));
+    const missing = targetWidths(a.width).filter((w) => !have.has(w));
+    if (!missing.length) continue;
+    let src = path.join(dir, orig);
+    let tmp: string | undefined;
+    try {
+      try {
+        await sharp(src).metadata();
+      } catch {
+        tmp = path.join(dir, 'decoded.png');
+        await run(config.ffmpeg, ['-y', '-i', src, '-frames:v', '1', tmp]);
+        src = tmp;
+      }
+      const add: Asset['variants'] = [];
+      for (const w of missing) {
+        await sharp(src).rotate().resize({ width: w, withoutEnlargement: true }).webp({ quality: 84, effort: 4, smartSubsample: true }).toFile(path.join(dir, `${w}.webp`));
+        add.push({ width: w, url: `/media/${a.id}/${w}.webp`, type: 'image/webp' });
+      }
+      const cur = getAsset(a.id);
+      if (!cur) continue;
+      const variants = [...cur.variants.filter((v) => !add.some((x) => x.width === v.width && v.type === 'image/webp')), ...add]
+        .sort((x, y) => (x.type.startsWith('video/') ? 1 : 0) - (y.type.startsWith('video/') ? 1 : 0) || x.width - y.width);
+      const ext = path.extname(orig).slice(1).toLowerCase();
+      const webps = variants.filter((v) => v.type === 'image/webp');
+      const url = !WEB_IMAGE.includes(ext) && webps.length ? webps[webps.length - 1].url : cur.url;
+      saveAsset({ ...cur, variants, url });
+      done++;
+    } catch (e) {
+      console.warn('Afbeelding bijwerken mislukt', a.id, e);
+    } finally {
+      if (tmp) fs.rmSync(tmp, { force: true });
+    }
+  }
+  return done;
 }

@@ -90,7 +90,7 @@ export function withSharedStyle<P extends { style?: Style }>(n: VNode, p: P, sty
 function collectCss(root: VNode, ctx: RenderContext): string {
   const rules: Record<Breakpoint, string[]> = { desktop: [], tablet: [], mobile: [] };
   const fx: string[] = [];
-  const resolveAsset = (id: string) => mediaUrl(ctx.site, assetUrl(ctx.assets[id], 1600));
+  const resolveAsset = (id: string) => mediaUrl(ctx.site, assetUrl(ctx.assets[id], 2560));
   const shared = siteTheme(ctx.site).styles;
 
   const rec = (n: VNode, parentModes: Record<Breakpoint, LayoutMode>) => {
@@ -124,6 +124,16 @@ function collectCss(root: VNode, ctx: RenderContext): string {
     rules.tablet.length ? `@media (max-width:${BREAKPOINT_MAX.tablet}px){${rules.tablet.join('\n')}}` : '',
     rules.mobile.length ? `@media (max-width:${BREAKPOINT_MAX.mobile}px){${rules.mobile.join('\n')}}` : '',
   ].join('\n');
+}
+
+/**
+ * Hoe breed een beeld op het scherm staat. "auto" laat de browser de echte breedte meten
+ * (Chrome/Edge); andere browsers vallen terug op de rest: liever iets te scherp dan korrelig.
+ */
+function imgSizes(n: VNode, auto = true): string {
+  const sz = (n as { size?: { width?: string; w?: number } }).size;
+  const fixed = sz?.width === 'fixed' && sz.w ? `(max-width:${Math.round(sz.w)}px) 100vw, ${Math.round(sz.w)}px` : '100vw';
+  return auto ? `auto, ${fixed}` : fixed;
 }
 
 function srcset(a: Asset, site: SiteSettings): string {
@@ -240,12 +250,12 @@ export function renderNodeHtml(n: VNode, ctx: RenderContext): string {
       if (a && gifVideo) {
         return `<video class="${cls}" src="${esc(mediaUrl(ctx.site, gifVideo.url)!)}" autoplay muted loop playsinline aria-label="${esc(n.alt ?? a.alt ?? '')}"${attrs}></video>`;
       }
-      const src = mediaUrl(ctx.site, a ? assetUrl(a, 1600) : n.src);
+      const src = mediaUrl(ctx.site, a ? assetUrl(a, 1920) : n.src);
       if (!src) return `<div class="${cls} v-placeholder" aria-hidden="true"${attrs}></div>`;
-      const ss = a && a.variants.length ? ` srcset="${srcset(a, ctx.site)}" sizes="(max-width:640px) 100vw, 50vw"` : '';
+      const ss = a && a.variants.length ? ` srcset="${srcset(a, ctx.site)}" sizes="${imgSizes(n)}"` : '';
       const dims = a?.width && a?.height ? ` width="${a.width}" height="${a.height}"` : '';
       const lb = !!n.effects?.lightbox || (!!ctx.autoLightbox && !n.href && !!a);
-      const full = lb && a ? ` data-full="${esc(mediaUrl(ctx.site, assetUrl(a, 2400))!)}"` : '';
+      const full = lb && a ? ` data-full="${esc(mediaUrl(ctx.site, assetUrl(a, 3200))!)}"` : '';
       const auto = lb && !n.effects?.lightbox ? ' data-lb' : '';
       const cap = n.caption ? ` data-caption="${esc(n.caption)}"` : '';
       const alt = esc(n.alt ?? a?.alt ?? '');
@@ -343,6 +353,7 @@ export function renderDocument(doc: PageDocument, ctx: RenderContext): string {
   let runtime = false;
   let reveal = false;
   let firstMedia: string | undefined;
+  let firstSet = '';
   const lbMode = site.lightbox ?? 'projects';
   const autoLightbox = lbMode === 'all' || (lbMode === 'projects' && doc.ogType !== undefined && doc.ogType !== 'website');
   ctx = { ...ctx, autoLightbox };
@@ -355,7 +366,10 @@ export function renderDocument(doc: PageDocument, ctx: RenderContext): string {
     if (n.effects?.reveal) reveal = true;
     if (!firstMedia && (n.type === 'image' || n.type === 'video') && n.asset && !n.hidden) {
       const a = ctx.assets[n.asset];
-      firstMedia = n.type === 'video' ? a?.poster ?? undefined : assetUrl(a, 1600);
+      firstMedia = n.type === 'video' ? a?.poster ?? undefined : assetUrl(a, 1920);
+      // Zelfde keuze als de <img> zelf, anders laadt de browser het beeld twee keer.
+      if (n.type === 'image' && a && a.mime !== 'image/gif' && a.variants.some((v) => v.type.startsWith('image/')))
+        firstSet = ` imagesrcset="${srcset(a, site)}" imagesizes="${imgSizes(n, false)}"`;
     }
   });
   const mu = (u: string) => mediaUrl(site, u)!;
@@ -402,7 +416,7 @@ export function renderDocument(doc: PageDocument, ctx: RenderContext): string {
     favicon ? `<link rel="icon" href="${esc(favicon)}">` : '',
     `<meta name="theme-color" content="${esc(theme.schemes[theme.defaultScheme]?.bg ?? '#000')}">`,
     ...preloadFonts(theme).map((u) => `<link rel="preload" href="${esc(mu(u))}" as="font" type="font/${u.split('.').pop()}" crossorigin>`),
-    firstMedia ? `<link rel="preload" href="${esc(mu(firstMedia))}" as="image" fetchpriority="high">` : '',
+    firstMedia ? `<link rel="preload" href="${esc(mu(firstMedia))}"${firstSet} as="image" fetchpriority="high">` : '',
     site.fontsHref ? `<link rel="stylesheet" href="${esc(site.fontsHref)}">` : '',
     reveal ? `<script>${RUNTIME_HEAD}</script>` : '',
     modeKey ? `<script>try{if(localStorage.getItem('v-mode')==='alt')document.documentElement.dataset.mode='alt'}catch(e){}</script>` : '',

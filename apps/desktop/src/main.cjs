@@ -72,6 +72,23 @@ const freePort = () =>
     });
   });
 
+/**
+ * Elke site krijgt steeds dezelfde poort (afgeleid van zijn id). Met een willekeurige poort
+ * was de Studio na elke herstart een "nieuwe" site en vergat hij alles wat hij lokaal onthoudt
+ * (rondleiding, linialen, recente kleuren, ingeklapte panelen). Bezet? Dan toch een vrije poort.
+ */
+function sitePort(id) {
+  const h = crypto.createHash('sha1').update(String(id)).digest();
+  return 41000 + (h.readUInt16BE(0) % 8000);
+}
+const portFree = (port) =>
+  new Promise((resolve) => {
+    const s = net.createServer();
+    s.unref();
+    s.once('error', () => resolve(false));
+    s.listen(port, '127.0.0.1', () => s.close(() => resolve(true)));
+  });
+
 /** In een gebouwde app staan programma's als ffmpeg buiten het app-archief. */
 const unpacked = (p) => (p ? p.replace(`app.asar${path.sep}`, `app.asar.unpacked${path.sep}`) : p);
 function mediaTools() {
@@ -112,7 +129,8 @@ async function startServer(site) {
   await stopServer();
   fs.mkdirSync(site.dir, { recursive: true });
   fs.mkdirSync(LOG_DIR(), { recursive: true });
-  const port = await freePort();
+  const wanted = sitePort(site.id);
+  const port = (await portFree(wanted)) ? wanted : await freePort();
   const key = crypto.randomBytes(24).toString('hex');
   const logFile = path.join(LOG_DIR(), `${site.id}.log`);
   const log = fs.createWriteStream(logFile, { flags: 'w' });
