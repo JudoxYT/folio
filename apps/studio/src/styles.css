@@ -230,7 +230,9 @@ input[type='color'] { width: 30px; height: 30px; padding: 0; border: 1px solid v
 .vs-inbox-item.unread { border-color: var(--ui-accent); }
 .vs-inbox-head { display: flex; gap: 8px; align-items: center; }
 .vs-inbox-row { display: grid; grid-template-columns: 110px 1fr; gap: 8px; white-space: pre-wrap; }
-.vs-board { position: relative; }
+/* Eigen stapel voor de site: een plakkende header met z-index 60 (of een pop-up met 9999) blijft zo binnen
+   het canvas en komt nooit meer over vensters, menu's, meldingen of selectiehandvatten van de Studio heen. */
+.vs-board, .vs-board-alt { position: relative; isolation: isolate; }
 .vs-row-fields .vs-seg { flex-wrap: wrap; }
 .vs-seg button { white-space: nowrap; }
 
