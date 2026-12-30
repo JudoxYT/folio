@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import sharp from 'sharp';
 import { uid, sanitizeSvg, type Asset } from '@vystara/core';
 import { config, paths } from './config.js';
-import { saveAsset, getAsset, deleteAssetRow, listAssets } from './db.js';
+import { saveAsset, getAsset, deleteAssetRow, listAssets, getKv, setKv } from './db.js';
 
 const IMAGE_WIDTHS = [480, 960, 1440, 1920, 2560, 3200];
 const MAX_IMAGE = 3200;
@@ -59,6 +59,12 @@ function run(cmd: string, args: string[]): Promise<string> {
     p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(err.slice(-2000)))));
   });
 }
+
+/**
+ * Geen gegevens van het origineel meenemen in de video voor de site: telefoons zetten er opnamedatum,
+ * toestel en vaak de GPS-locatie in. (Transparantie van WebM blijft: die zet de encoder zelf.)
+ */
+const NO_META = ['-map_metadata', '-1', '-map_chapters', '-1'];
 
 // ── Uploads in stukken (Cloudflare laat max ~100 MB per verzoek door) ──
 
@@ -202,7 +208,7 @@ async function processImage(asset: Asset, file: string, ext: string) {
 async function gifToVideo(asset: Asset, file: string) {
   const dir = path.dirname(file);
   const out = path.join(dir, 'gif.mp4');
-  await run(config.ffmpeg, ['-y', '-i', file, '-movflags', '+faststart', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-an', out]);
+  await run(config.ffmpeg, ['-y', '-i', file, ...NO_META, '-movflags', '+faststart', '-pix_fmt', 'yuv420p', '-vf', 'scale=trunc(iw/2)*2:trunc(ih/2)*2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '24', '-an', out]);
   const cur = getAsset(asset.id);
   if (!cur) return;
   saveAsset({ ...cur, variants: [...cur.variants, { width: cur.width ?? 0, url: `/media/${asset.id}/gif.mp4`, type: 'video/mp4' }] });
@@ -250,7 +256,7 @@ async function processVideo(asset: Asset, file: string) {
 
   const web = path.join(dir, 'web.mp4');
   await run(config.ffmpeg, [
-    '-y', '-i', file,
+    '-y', '-i', file, ...NO_META,
     '-vf', "scale='min(2560,iw)':-2",
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p',
     '-c:a', 'aac', '-b:a', '128k',
@@ -262,7 +268,7 @@ async function processVideo(asset: Asset, file: string) {
   if (alpha || process.env.VIDEO_WEBM === '1') {
     const webm = path.join(dir, 'web.webm');
     await run(config.ffmpeg, [
-      '-y', ...dec, '-i', file, '-vf', "scale='min(2560,iw)':-2",
+      '-y', ...dec, '-i', file, ...NO_META, '-vf', "scale='min(2560,iw)':-2",
       '-c:v', 'libvpx-vp9', '-b:v', '0', '-crf', '32', '-deadline', 'good', '-cpu-used', '4', '-row-mt', '1',
       '-pix_fmt', alpha ? 'yuva420p' : 'yuv420p', '-c:a', 'libopus', '-b:a', '96k', webm,
     ]);
@@ -326,5 +332,41 @@ export async function upgradeImages(): Promise<number> {
       if (tmp) fs.rmSync(tmp, { force: true });
     }
   }
+  return done;
+}
+
+/** Tags die niets over de maker of de opname zeggen. */
+const SAFE_TAGS = new Set(['major_brand', 'minor_version', 'compatible_brands', 'encoder', 'handler_name', 'vendor_id', 'language', 'duration', 'alpha_mode']);
+
+/**
+ * Video's van vóór 0.1.9 namen de gegevens van het origineel mee (opnamedatum, toestel, soms GPS-locatie).
+ * Eénmalig bij het opstarten: die gegevens eruit halen. Alleen opnieuw verpakken, beeld en geluid blijven
+ * identiek, dus het gaat snel en er gaat geen kwaliteit verloren.
+ */
+export async function upgradeVideos(): Promise<number> {
+  if (getKv<boolean>('video_meta_v1', false)) return 0;
+  let done = 0;
+  let failed = 0;
+  for (const a of listAssets()) {
+    for (const v of a.variants.filter((x) => x.type.startsWith('video/'))) {
+      const file = path.join(paths.media, v.url.replace(/^\/media\//, ''));
+      if (!file.startsWith(paths.media + path.sep) || !fs.existsSync(file)) continue;
+      try {
+        const probe = JSON.parse(await run(config.ffprobe, ['-v', 'error', '-show_entries', 'format_tags:stream_tags', '-of', 'json', file]));
+        const tags = [probe.format?.tags, ...(probe.streams ?? []).map((st: { tags?: object }) => st.tags)].flatMap((t) => Object.keys(t ?? {}));
+        if (tags.every((k) => SAFE_TAGS.has(k.toLowerCase()))) continue;
+        const webm = file.endsWith('.webm');
+        const tmp = file.replace(/(\.\w+)$/, '.schoon$1');
+        // WebM: alleen de algemene gegevens weg; de spoorgegevens bevatten de transparantie (AlphaMode).
+        await run(config.ffmpeg, ['-y', '-i', file, '-map', '0', '-c', 'copy', ...(webm ? ['-map_metadata:g', '-1'] : ['-map_metadata', '-1']), '-map_chapters', '-1', ...(webm ? [] : ['-movflags', '+faststart']), tmp]);
+        fs.renameSync(tmp, file);
+        done++;
+      } catch (e) {
+        failed++;
+        console.warn('Videogegevens verwijderen mislukt', a.id, (e as Error).message?.slice(0, 300));
+      }
+    }
+  }
+  if (!failed) setKv('video_meta_v1', true);
   return done;
 }

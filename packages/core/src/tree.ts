@@ -392,3 +392,14 @@ export function assetUrl(a: Asset | undefined, preferWidth?: number): string | u
   if (a.kind === 'video' && a.variants.length) return a.variants[0].url;
   return a.url;
 }
+
+/**
+ * Op geen enkel schermformaat zichtbaar? Dan gaat het element helemaal niet mee naar de site, ook niet
+ * onzichtbaar in de HTML: wat je verbergt, is dan ook met "element inspecteren" niet terug te vinden.
+ * Alleen op een deel van de schermen verborgen (bv. alleen op mobiel) blijft gewoon staan; CSS regelt dat.
+ */
+export function hiddenEverywhere(n: { hidden?: boolean; responsive?: Partial<Record<string, { hidden?: boolean }>> }): boolean {
+  if (!n.hidden) return false;
+  const r = n.responsive ?? {};
+  return r.tablet?.hidden !== false && r.mobile?.hidden !== false;
+}

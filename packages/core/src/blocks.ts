@@ -13,7 +13,7 @@
 
 import type { Asset, FrameNode, SiteSettings, VNode, WidgetKind, WidgetNode, Size } from './types.js';
 import { richText } from './effects.js';
-import { assetUrl, uid, walk } from './tree.js';
+import { assetUrl, hiddenEverywhere, uid, walk } from './tree.js';
 
 const esc = (s: string) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -587,7 +587,7 @@ function hash(s: string): string {
 
 /** Tabs boven een frame met tabs: één knop per laag. */
 export function tabBar(n: FrameNode): string {
-  const kids = (n.children ?? []).filter((c) => !(c as { hidden?: boolean }).hidden);
+  const kids = (n.children ?? []).filter((c) => !hiddenEverywhere(c));
   return `<div class="v-tabbar" role="tablist" data-v-tabs="${n.id}" data-style="${n.tabs?.style ?? 'line'}">${kids
     .map((c, i) => `<button type="button" role="tab" id="${c.id}-tab" aria-controls="${c.id}-panel" aria-selected="${i === 0}"${i ? ' tabindex="-1"' : ''}>${esc(c.ariaLabel || c.name)}</button>`)
     .join('')}<i class="v-tabline" aria-hidden="true"></i></div>`;
@@ -597,8 +597,9 @@ export function tabBar(n: FrameNode): string {
 export function catalogBar(n: FrameNode): string {
   const c = n.catalog ?? {};
   const counts = new Map<string, number>();
-  for (const k of n.children ?? []) for (const cat of (k.data?.cat ?? '').split(',').map((x) => x.trim()).filter(Boolean)) counts.set(cat, (counts.get(cat) ?? 0) + 1);
-  const total = (n.children ?? []).length;
+  const items = (n.children ?? []).filter((k) => !hiddenEverywhere(k));
+  for (const k of items) for (const cat of (k.data?.cat ?? '').split(',').map((x) => x.trim()).filter(Boolean)) counts.set(cat, (counts.get(cat) ?? 0) + 1);
+  const total = items.length;
   const chips = c.filters !== false && counts.size
     ? `<div class="v-cat-chips" role="group" aria-label="Filters"><button type="button" aria-pressed="true" data-cat="">${esc(c.all || 'Alles')} <small>${total}</small></button>${[...counts].map(([k, v]) => `<button type="button" aria-pressed="false" data-cat="${esc(k)}">${esc(k)} <small>${v}</small></button>`).join('')}</div>`
     : '';

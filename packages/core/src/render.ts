@@ -4,7 +4,7 @@ import { childParentMode, color, cssToString, nodeCss, resolveProps, type Css } 
 import { themeCss, preloadFonts, altSchemeKey, colorModeCss, themeIsDark } from './theme.js';
 import { siteTheme } from './defaults.js';
 import { SVG_LIBRARY, svgColorVars, uniqueSvgIds } from './svg.js';
-import { assetUrl, embedSrc, walk } from './tree.js';
+import { assetUrl, embedSrc, hiddenEverywhere, walk } from './tree.js';
 import type { LayoutMode } from './types.js';
 import { effectsCss, fxData, needsRuntime, richText } from './effects.js';
 import { LANGUAGES } from './i18n.js';
@@ -101,6 +101,7 @@ function collectCss(root: VNode, ctx: RenderContext): string {
   const shared = siteTheme(ctx.site).styles;
 
   const rec = (n: VNode, parentModes: Record<Breakpoint, LayoutMode>) => {
+    if (hiddenEverywhere(n)) return;
     const modes = {} as Record<Breakpoint, LayoutMode>;
     let prev: Css | null = null;
     for (const bp of BREAKPOINT_ORDER) {
@@ -231,6 +232,7 @@ function renderForm(n: FormNode, ctx: RenderContext, cls: string, attrs: string)
 
 /** HTML voor één (uitgeklapte) node. */
 export function renderNodeHtml(n: VNode, ctx: RenderContext): string {
+  if (hiddenEverywhere(n)) return '';
   const cls = n.id + themeClasses(n);
   const attrs = extraAttrs(n);
   const kids = () => (n.children ?? []).map((c) => renderNodeHtml(c, ctx)).join('');

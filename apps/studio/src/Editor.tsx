@@ -91,10 +91,11 @@ export function Editor({ onLogout }: { onLogout: () => void }) {
       // Eerst kapotte links zoeken; bij problemen kies je zelf of je toch publiceert.
       const check = await api.get<{ issues: { where: string; layer: string; href: string; reason: string }[] }>('/api/linkcheck').catch(() => ({ issues: [] }));
       if (check.issues.length && !(await confirmLinks(check.issues))) return;
-      const r = await api.post<{ pages: number; projects: number; files: number; durationMs: number; commandOutput?: string; deploy?: { ok: boolean; message: string; via?: 'netlify' | 'github' } | null }>('/api/publish');
+      const r = await api.post<{ pages: number; projects: number; files: number; durationMs: number; commandOutput?: string; deploy?: { ok: boolean; message: string; via?: 'netlify' | 'github'; repoPublic?: boolean } | null }>('/api/publish');
       const d = r.deploy;
       const extra = !d ? '' : d.via === 'netlify' ? ` · Netlify: ${d.message}` : d.via === 'github' || !isFolio() ? ` · GitHub: ${d.message}${d.ok ? ' → Vercel zet hem binnen ±1 minuut live' : ''}` : ` · ${d.message}`;
-      toast(`Gepubliceerd: ${r.pages} pagina's, ${r.projects} projecten, ${r.files} bestanden${extra}`, d && !d.ok ? 'error' : 'info');
+      const warn = d?.repoPublic ? ' · Let op: je GitHub-repository is openbaar, dus iedereen kan ook oude versies van je site bekijken. Zet hem op privé (zie Publiceren & hosting).' : '';
+      toast(`Gepubliceerd: ${r.pages} pagina's, ${r.projects} projecten, ${r.files} bestanden${extra}${warn}`, d && !d.ok ? 'error' : 'info');
       if (r.commandOutput) console.info(r.commandOutput);
     } catch (e) {
       toast(`Publiceren mislukt: ${(e as Error).message}`, 'error');

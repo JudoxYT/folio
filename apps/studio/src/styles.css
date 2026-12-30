@@ -345,7 +345,7 @@ textarea.vs-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, m
 .vs-step-body code, .vs-callout code { background: var(--ui-bg); padding: 1px 5px; border-radius: 4px; font-size: 11.5px; }
 .vs-callout { background: var(--ui-bg); border: 1px solid var(--ui-line-soft); border-left: 3px solid var(--ui-accent); border-radius: 10px; padding: 12px 14px; line-height: 1.5; display: flex; flex-direction: column; gap: 4px; }
 .vs-callout ul { margin: 0; padding-left: 18px; }
-.vs-callout.ok { border-color: #2ecc71; } .vs-callout.err { border-color: #f24822; }
+.vs-callout.ok { border-color: #2ecc71; } .vs-callout.err { border-color: #f24822; } .vs-callout.warn { border-color: #f5a623; }
 .vs-hosting-form { display: flex; flex-direction: column; gap: 6px; position: sticky; top: 0; align-self: start; }
 .vs-access-modes { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
 .vs-access-mode { display: flex; flex-direction: column; gap: 2px; text-align: left; background: var(--ui-bg); border: 2px solid transparent; border-radius: 8px; padding: 10px 12px; cursor: pointer; }

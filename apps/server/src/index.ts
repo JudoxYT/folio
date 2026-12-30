@@ -671,6 +671,8 @@ serve({ fetch: app.fetch, port: config.port, hostname: config.host }, (info) => 
   console.log(`Data-map: ${config.dataDir}`);
   // Oudere foto's op de achtergrond scherper maken (ontbrekende grotere versies bijmaken).
   setTimeout(() => {
-    media.upgradeImages().then((n) => n && console.log(`${n} afbeelding(en) bijgewerkt naar scherpere versies`)).catch((e) => console.warn('Afbeeldingen bijwerken mislukt', e));
+    media.upgradeImages().then((n) => n && console.log(`${n} afbeelding(en) bijgewerkt naar scherpere versies`)).catch((e) => console.warn('Afbeeldingen bijwerken mislukt', e))
+      // Daarna: opnamedatum, toestel en locatie uit oudere video's halen.
+      .finally(() => media.upgradeVideos().then((n) => n && console.log(`${n} video('s) ontdaan van opnamegegevens`)).catch((e) => console.warn('Videogegevens verwijderen mislukt', e)));
   }, 3000);
 });

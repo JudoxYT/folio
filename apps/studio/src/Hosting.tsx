@@ -10,7 +10,18 @@ interface DeployState {
   autoPush: boolean;
   hasToken: boolean;
   hasHook: boolean;
-  last: { ok: boolean; message: string; commitUrl?: string; skipped?: string[]; at: string } | null;
+  last: { ok: boolean; message: string; commitUrl?: string; skipped?: string[]; at: string; repoPublic?: boolean; repoSettings?: string } | null;
+}
+
+/** Waarschuwing voor een openbare GitHub-repository, met de weg naar privé. */
+function PublicRepoWarning({ settings }: { settings?: string }) {
+  return (
+    <div className="vs-callout warn">
+      <b>Je repository is openbaar</b>
+      <div>Iedereen kan daar je site-bestanden én alle oude versies bekijken, ook wat je later van je site hebt gehaald.</div>
+      <div>Zet hem op privé: {settings ? <a href={settings} target="_blank" rel="noopener">repository-instellingen</a> : 'repository-instellingen'} → helemaal onderaan <b>Danger Zone</b> → <b>Change visibility</b> → <b>Make private</b>. Vercel werkt daarna gewoon door.</div>
+    </div>
+  );
 }
 
 type Tab = 'online' | 'vercel' | 'server' | 'pages';
@@ -162,7 +173,7 @@ function Vercel() {
   const [token, setToken] = useState('');
   const [hook, setHook] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [test, setTest] = useState<{ ok: boolean; message: string } | null>(null);
+  const [test, setTest] = useState<{ ok: boolean; message: string; repoPublic?: boolean; repoSettings?: string } | null>(null);
   const site = useStore((st) => st.site);
 
   const load = async () => {
@@ -288,6 +299,7 @@ function Vercel() {
           <button className="vs-btn primary" onClick={() => run('push')} disabled={!!busy || !repo || (!s.hasToken && !token)}>{busy === 'push' ? 'Bezig…' : 'Nu publiceren naar GitHub'}</button>
         </div>
         {test && <div className={`vs-callout ${test.ok ? 'ok' : 'err'}`}>{test.message}</div>}
+        {(test?.repoPublic ?? s.last?.repoPublic) && <PublicRepoWarning settings={test?.repoSettings ?? s.last?.repoSettings} />}
         {s.last && (
           <div className={`vs-callout ${s.last.ok ? 'ok' : 'err'}`}>
             <b>Laatste push</b> · {new Date(s.last.at).toLocaleString('nl-NL')}

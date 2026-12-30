@@ -26,6 +26,10 @@ export interface DeployResult {
   changed?: number;
   skipped?: string[];
   at: string;
+  /** Openbare repository: iedereen kan de bestanden én alle oude versies van de site bekijken. */
+  repoPublic?: boolean;
+  /** Pagina waar je de zichtbaarheid van de repository wijzigt. */
+  repoSettings?: string;
 }
 
 const MAX_FILE = 95 * 1024 * 1024; // GitHub weigert bestanden boven 100 MB
@@ -115,6 +119,8 @@ export async function testConnection() {
     ok: true,
     message: `Verbonden met ${r.full_name} (${r.private ? 'privé' : 'openbaar'}). Er wordt gepusht naar branch "${branch}".`,
     url: r.html_url,
+    repoPublic: !r.private,
+    repoSettings: `${r.html_url}/settings`,
   };
 }
 
@@ -159,6 +165,14 @@ export async function pushSite(): Promise<DeployResult> {
 }
 
 async function doPush(): Promise<DeployResult> {
+  const info = await pushFiles();
+  // Zichtbaarheid van de repository meegeven; mislukt dat, dan gewoon zonder waarschuwing.
+  const { repo } = getDeployConfig();
+  const r = await gh<{ private: boolean; html_url: string }>('GET', `/repos/${repo}`).catch(() => null);
+  return r ? { ...info, repoPublic: !r.private, repoSettings: `${r.html_url}/settings` } : info;
+}
+
+async function pushFiles(): Promise<DeployResult> {
   const { repo, branch } = getDeployConfig();
   if (!repo) throw new Error('Vul eerst de repository in');
   if (!fs.existsSync(path.join(paths.site, 'index.html'))) throw new Error('Publiceer eerst in de Studio; er is nog geen site om te pushen');
