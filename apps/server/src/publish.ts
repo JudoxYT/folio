@@ -9,6 +9,9 @@ import {
   renderDocument,
   usedAssets,
   walk,
+  searchEntries,
+  type SearchEntry,
+  type PageRef,
   type Asset,
   type FrameNode,
   type Page,
@@ -31,7 +34,22 @@ function loadContext() {
   const assets: Record<string, Asset> = Object.fromEntries(listAssets().map((a) => [a.id, a]));
   const components = Object.fromEntries(listComponents().map((c) => [c.id, c]));
   const projects = listProjects();
-  return { site, assets, components, projects, year: String(new Date().getFullYear()) };
+  const allPages = listPages();
+  return { site, assets, components, projects, allPages, year: String(new Date().getFullYear()) };
+}
+
+/** Alle gepubliceerde pagina's, voor paginamenu, kruimelpad en vorige/volgende. */
+function pageRefs(ctx: { site: ReturnType<typeof getSite>; allPages: Page[] }, lang?: string): PageRef[] {
+  const l = lang ?? mainLang(ctx.site);
+  return ctx.allPages
+    .filter((p) => p.kind === 'page' && p.status !== 'draft')
+    .map((p, i) => ({
+      slug: p.slug,
+      title: (lang ? p.seo.i18n?.[lang]?.title : undefined) || p.title,
+      path: langPath(ctx.site, p.slug ? `/${p.slug}/` : '/', l),
+      sort: (p as Page & { sort?: number }).sort ?? i,
+      description: p.seo.description,
+    }));
 }
 
 /** Projectsjabloon + eigen projectinhoud in het slot. */
@@ -139,7 +157,7 @@ export function renderPage(page: Page, ctx = loadContext(), lang?: string): stri
   const seo = tr ? { ...page.seo, title: tr.title || page.seo.title, description: tr.description || page.seo.description } : page.seo;
   return renderDocument(
     { title: tr?.title || page.title, seo, tree, path: langPath(ctx.site, base, extra ?? mainLang(ctx.site)), jsonLd: pageLd(ctx, page), lang: extra, alternates: alternates(ctx, base) },
-    lc,
+    { ...lc, pages: pageRefs(ctx, extra) },
   );
 }
 
@@ -163,8 +181,38 @@ export function renderProject(project: Project, ctx = loadContext(), lang?: stri
       lang: extra,
       alternates: alternates(ctx, base),
     },
-    lc,
+    { ...lc, pages: pageRefs(ctx, extra) },
   );
+}
+
+/** Gebruikt de site ergens het zoekblok? Dan komt er een zoekindex bij. */
+function usesSearch(ctx: Ctx): boolean {
+  let yes = false;
+  const look = (t: FrameNode) => walk(t, (n) => void (n.type === 'widget' && n.kind === 'search' && (yes = true)));
+  ctx.allPages.forEach((p) => look(p.tree));
+  Object.values(ctx.components).forEach((c) => look(c.tree));
+  return yes;
+}
+
+/** Zoekindex voor één taal: per pagina en project de koppen met hun tekst. */
+export function searchIndex(lang?: string, ctx = loadContext()): SearchEntry[] {
+  const extra = lang && lang !== mainLang(ctx.site) ? lang : undefined;
+  const lc = langCtx(ctx, extra);
+  const out: SearchEntry[] = [];
+  for (const page of ctx.allPages.filter((p) => p.kind === 'page' && p.status !== 'draft' && p.slug !== '404')) {
+    let tree = expandTree(extra ? localizeTree(page.tree, extra) : page.tree, { ...lc, project: null });
+    if (extra) tree = localizeLinks(tree, extra);
+    const tr = extra ? page.seo.i18n?.[extra] : undefined;
+    out.push(...searchEntries({ title: tr?.title || page.title, path: langPath(ctx.site, page.slug ? `/${page.slug}/` : '/', extra ?? mainLang(ctx.site)), description: tr?.description || page.seo.description, tree }));
+  }
+  const tpl = getProjectTemplate();
+  if (tpl) {
+    for (const pr of lc.projects.filter((p) => p.published !== false)) {
+      const tree = expandTree(projectTree(extra ? localizeTree(tpl.tree, extra) : tpl.tree, pr), { ...lc, project: pr });
+      out.push(...searchEntries({ title: pr.title, path: langPath(ctx.site, `/work/${pr.slug}/`, extra ?? mainLang(ctx.site)), description: pr.summary, tree }));
+    }
+  }
+  return out;
 }
 
 function writeFile(root: string, rel: string, content: string) {
@@ -208,6 +256,10 @@ export async function publish(): Promise<PublishResult> {
         if (!lang) collect(expandTree(projectTree(tpl.tree, pr), { ...ctx, project: pr }));
       }
     }
+  }
+
+  if (usesSearch(ctx)) {
+    for (const lang of [undefined, ...extraLangs(ctx.site)]) writeFile(out, `${lang ? `${lang}/` : ''}search.json`, JSON.stringify(searchIndex(lang, ctx)));
   }
 
   // Met een eigen media-domein blijven de bestanden op de server en gaan ze niet mee.

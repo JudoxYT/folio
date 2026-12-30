@@ -7,7 +7,7 @@ import { config, paths } from './config.js';
 import * as store from './db.js';
 import * as auth from './auth.js';
 import * as media from './media.js';
-import { publish, renderPage, renderProject } from './publish.js';
+import { publish, renderPage, renderProject, searchIndex } from './publish.js';
 import * as forms from './forms.js';
 import * as deploy from './deploy.js';
 import * as netlify from './netlify.js';
@@ -549,6 +549,9 @@ const PREVIEW_BAR = (v: string) => `<div id="vys-preview" style="position:fixed;
 
 app.get('/preview/__version', (c) => (previewAllowed(c) ? c.text(contentVersion()) : c.text('', 401)));
 app.get('/preview', (c) => c.redirect('/preview/' + (c.req.query('token') ? `?token=${c.req.query('token')}` : '')));
+// Zoekindex voor het zoekblok in het live voorbeeld (de gepubliceerde site krijgt search.json als bestand).
+app.get('/preview/search.json', (c) => (previewAllowed(c) ? c.json(searchIndex()) : c.json([], 401)));
+app.get('/preview/:lang/search.json', (c) => (previewAllowed(c) && extraLangs(store.getSite()).includes(c.req.param('lang')) ? c.json(searchIndex(c.req.param('lang'))) : c.json([], 404)));
 app.get('/preview/*', (c) => {
   if (!previewAllowed(c)) return c.html('<p style="font-family:system-ui;padding:40px">Dit voorbeeld is privé. Log in op <a href="/studio/">de Studio</a> of gebruik een deellink.</p>', 401);
   const rel = c.req.path.replace(/^\/preview/, '') || '/';

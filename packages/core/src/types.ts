@@ -31,7 +31,8 @@ export type NodeType =
   | 'instance'
   | 'collection'
   | 'form'
-  | 'svg';
+  | 'svg'
+  | 'widget';
 
 /** Figma "resizing": hug contents / fill container / fixed. */
 export type SizeMode = 'hug' | 'fill' | 'fixed';
@@ -220,6 +221,8 @@ export interface Effects {
   spin?: { duration: number };
   /** Afbeelding groot openen bij klikken. */
   lightbox?: boolean;
+  /** Uitleg die bij je muis verschijnt (en bij focus met het toetsenbord). */
+  tooltip?: { text: string };
   /** Effecten ook op telefoons uitvoeren (standaard aan). */
   mobile?: boolean;
 }
@@ -259,6 +262,12 @@ export interface FrameNode extends BaseNode {
   tag?: 'div' | 'section' | 'header' | 'footer' | 'nav' | 'main' | 'article' | 'details' | 'summary';
   /** In het projectsjabloon: hier komt de eigen inhoud van een project. */
   slot?: boolean;
+  /** Tabs: elke laag in dit frame is een tabblad; de laagnaam is de titel. */
+  tabs?: { style?: 'line' | 'pills' };
+  /** Catalogus: zoekveld en filters boven de lagen in dit frame (filter per laag via data "cat"). */
+  catalog?: { search?: boolean; filters?: boolean; placeholder?: string; all?: string; empty?: string };
+  /** Slimme navigatie voor een kop: vast bij scrollen, streepje onder het menu, mobiel menu. */
+  smartNav?: { sticky?: boolean; indicator?: boolean; mobileMenu?: boolean; menuLabel?: string };
   children: VNode[];
 }
 
@@ -294,6 +303,8 @@ export interface VideoNode extends BaseNode {
   controls?: boolean;
   /** Toon een knop om het geluid aan te zetten (voor de showreel). */
   soundToggle?: boolean;
+  /** Doorspoelen: de video volgt het scrollen, of een schuif eronder. */
+  scrub?: 'scroll' | 'drag';
 }
 
 export interface ButtonNode extends BaseNode {
@@ -303,6 +314,8 @@ export interface ButtonNode extends BaseNode {
   variant?: import('./theme.js').ButtonKey;
   /** Optioneel icoon (SVG uit de bibliotheek) achter de tekst. */
   icon?: string;
+  /** Terug naar de vorige pagina (de link is dan de reserve als er geen vorige pagina is). */
+  action?: 'back';
 }
 
 export interface EmbedNode extends BaseNode {
@@ -315,6 +328,31 @@ export interface EmbedNode extends BaseNode {
   loop?: boolean;
   /** Bedieningsknoppen tonen (standaard aan). */
   controls?: boolean;
+  /** Snel laden: eerst alleen de thumbnail, de speler pas bij klikken (YouTube). */
+  lite?: boolean;
+}
+
+/** Slimme blokken (zie blocks.ts): inhoudsopgave, zoeken, tabel, vergelijken, aftellen, ... */
+export type WidgetKind =
+  | 'toc'
+  | 'breadcrumbs'
+  | 'sidebar'
+  | 'pagenav'
+  | 'search'
+  | 'table'
+  | 'compare'
+  | 'countdown'
+  | 'banner'
+  | 'copy'
+  | 'sectionnav'
+  | 'hotspots'
+  | 'jsonlist';
+
+export interface WidgetNode extends BaseNode {
+  type: 'widget';
+  kind: WidgetKind;
+  /** Instellingen van het blok; welke er zijn staat in BLOCKS (blocks.ts). */
+  props?: Record<string, string | number | boolean>;
 }
 
 export interface InstanceNode extends BaseNode {
@@ -376,7 +414,8 @@ export type VNode =
   | InstanceNode
   | CollectionNode
   | FormNode
-  | SvgNode;
+  | SvgNode
+  | WidgetNode;
 
 // ── Opgeslagen entiteiten ────────────────────────────────────
 

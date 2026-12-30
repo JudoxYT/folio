@@ -285,6 +285,13 @@ input[type='color'] { width: 30px; height: 30px; padding: 0; border: 1px solid v
 .vs-el:hover { transform: translateY(-1px); }
 .vs-el:hover { border-color: var(--ui-accent); }
 .vs-el svg { width: 22px; height: 22px; }
+.vs-block-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.vs-block-item { display: flex; align-items: flex-start; gap: 12px; text-align: left; padding: 11px 12px; background: var(--ui-bg); border: 1px solid var(--ui-line-soft); border-radius: 12px; cursor: pointer; color: var(--ui-text); font: inherit; transition: border-color .15s, transform .15s; }
+.vs-block-item:hover { border-color: var(--ui-accent); transform: translateY(-1px); }
+.vs-block-item svg { width: 22px; height: 22px; flex: none; margin-top: 1px; }
+.vs-block-item b { display: block; font-weight: 600; }
+.vs-block-item small { display: block; color: var(--ui-muted); font-size: 11.5px; line-height: 1.4; margin-top: 2px; }
+textarea.vs-mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; line-height: 1.5; resize: vertical; width: 100%; }
 .vs-sec-card { background: var(--ui-bg); border: 1px solid var(--ui-line-soft); border-radius: 12px; overflow: hidden; cursor: pointer; margin-bottom: 12px; transition: border-color .15s, transform .15s; }
 .vs-sec-card:hover { transform: translateY(-1px); }
 .vs-sec-card:hover { border-color: var(--ui-accent); }

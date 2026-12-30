@@ -9,6 +9,7 @@ import type { LayoutMode } from './types.js';
 import { effectsCss, fxData, needsRuntime, richText } from './effects.js';
 import { LANGUAGES } from './i18n.js';
 import { RUNTIME_CSS, RUNTIME_HEAD, RUNTIME_JS } from './runtime.js';
+import { BLOCKS_CSS, BLOCKS_JS, catalogBar, renderWidget, tabBar, usesBlocks, withHeadingAnchors, youtubeId, type PageRef } from './blocks.js';
 
 /** Basis-CSS die zowel de gepubliceerde site als het Studio-canvas gebruikt. Volgorde: base < theme < losse lagen. */
 export const BASE_CSS = `@layer base, theme;
@@ -71,6 +72,12 @@ export interface RenderContext {
   assets: Record<string, Asset>;
   /** Grote beelden automatisch in de lightbox (gezet door renderDocument). */
   autoLightbox?: boolean;
+  /** Alle pagina's (voor paginamenu, kruimelpad en vorige/volgende). */
+  pages?: PageRef[];
+  /** Gezet door renderDocument: pad, de hele pagina en de zoekindex. */
+  path?: string;
+  tree?: FrameNode;
+  searchSrc?: string;
 }
 
 /** /media/... → eigen media-domein als dat ingesteld is. */
@@ -160,6 +167,9 @@ function extraAttrs(n: VNode): string {
   for (const [k, v] of Object.entries(n.data ?? {})) if (/^[a-z][a-z0-9-]*$/.test(k)) s += ` data-${k}="${esc(v)}"`;
   if (n.type === 'collection') s += ` data-view="${n.view ?? 'grid'}"`;
   if ((n as FrameNode).layout?.masonry) s += ' data-masonry';
+  if (n.effects?.tooltip?.text) s += ` data-v-tip="${esc(n.effects.tooltip.text)}" tabindex="0"`;
+  if (n.type === 'frame' && n.smartNav && (n.smartNav.sticky || n.smartNav.indicator || n.smartNav.mobileMenu)) s += ` data-v-nav="${esc(JSON.stringify(n.smartNav))}"`;
+  if (n.type === 'button' && n.action === 'back') s += ' data-v-back';
   return s;
 }
 
@@ -231,6 +241,8 @@ export function renderNodeHtml(n: VNode, ctx: RenderContext): string {
       const tag = n.href ? 'a' : n.type === 'frame' ? n.tag ?? 'div' : 'div';
       const inner = n.effects?.marquee ? marqueeInner(n, kids(), gap) : kids();
       const html = `<${tag} class="${cls}"${linkAttrs(n)}${attrs}>${inner}</${tag}>`;
+      if (n.type === 'frame' && n.tabs && n.children.length) return tabBar(n) + html;
+      if (n.type === 'frame' && n.catalog && n.children.length) return catalogBar(n) + html;
       return n.type === 'collection' && (n.filters || n.viewToggle) ? filterBar(n) + html : html;
     }
     case 'text': {
@@ -271,7 +283,7 @@ export function renderNodeHtml(n: VNode, ctx: RenderContext): string {
       const a = n.asset ? ctx.assets[n.asset] : undefined;
       const src = mediaUrl(ctx.site, a ? assetUrl(a) : n.src);
       if (!src) return `<div class="${cls} v-placeholder" aria-hidden="true"${attrs}></div>`;
-      const auto = n.autoplay !== false;
+      const auto = n.autoplay !== false && !n.scrub;
       const poster = mediaUrl(ctx.site, a?.poster);
       const vattrs = [
         auto ? 'autoplay' : '',
@@ -280,7 +292,7 @@ export function renderNodeHtml(n: VNode, ctx: RenderContext): string {
         n.controls ? 'controls' : '',
         'playsinline',
         poster ? `poster="${esc(poster)}"` : '',
-        'preload="metadata"',
+        n.scrub ? 'preload="auto"' : 'preload="metadata"',
       ].filter(Boolean).join(' ');
       const sound = n.soundToggle ? `<button class="v-sound" type="button">Geluid aan</button>` : '';
       // Meerdere bronnen: de browser kiest de eerste die hij kan afspelen (bv. WebM met transparantie, dan MP4).
@@ -288,10 +300,19 @@ export function renderNodeHtml(n: VNode, ctx: RenderContext): string {
       const inner = vids.length > 1
         ? vids.map((v) => `<source src="${esc(mediaUrl(ctx.site, v.url)!)}" type="${v.type}">`).join('')
         : '';
-      return `<div class="${cls} v-video"${attrs}><video class="v-media"${inner ? '' : ` src="${esc(src)}"`} ${vattrs}>${inner}</video>${sound}</div>`;
+      const scrub = n.scrub === 'drag' ? '<input type="range" class="v-scrub" min="0" max="1000" value="0" step="1" aria-label="Doorspoelen">' : '';
+      return `<div class="${cls} v-video"${n.scrub ? ` data-v-scrub="${n.scrub}"` : ''}${attrs}><video class="v-media"${inner ? '' : ` src="${esc(src)}"`} ${vattrs}>${inner}</video>${sound}${scrub}</div>`;
     }
-    case 'embed':
+    case 'embed': {
+      const yt = n.lite ? youtubeId(n.url) : null;
+      if (yt) {
+        const src = embedSrc({ ...n, autoplay: true }).replace(/([?&])mute=1&?/, '$1');
+        return `<div class="${cls} v-embed"${attrs}><a class="v-lite" href="https://www.youtube.com/watch?v=${yt}" data-src="${esc(src)}" aria-label="${esc(n.ariaLabel ?? n.name)}" style="background-image:url(https://i.ytimg.com/vi/${yt}/hqdefault.jpg)">${'<svg viewBox="0 0 68 48" width="68" height="48" aria-hidden="true"><path d="M66.5 7.7a8.5 8.5 0 0 0-6-6C55.3.3 34 .3 34 .3s-21.3 0-26.5 1.4a8.5 8.5 0 0 0-6 6C.1 13 .1 24 .1 24s0 11 1.4 16.3a8.5 8.5 0 0 0 6 6C12.7 47.7 34 47.7 34 47.7s21.3 0 26.5-1.4a8.5 8.5 0 0 0 6-6C67.9 35 67.9 24 67.9 24s0-11-1.4-16.3Z" fill="#f00"/><path d="M45 24 27 14v20" fill="#fff"/></svg>'}</a></div>`;
+      }
       return `<div class="${cls} v-embed"${attrs}><iframe src="${esc(embedSrc(n))}" loading="lazy" title="${esc(n.ariaLabel ?? n.name)}" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`;
+    }
+    case 'widget':
+      return renderWidget(n, { ...ctx, mediaUrl: (u) => mediaUrl(ctx.site, u) }, cls, attrs);
     case 'form':
       return renderForm(n, ctx, cls, attrs);
     case 'svg': {
@@ -333,7 +354,11 @@ export function pageTitle(site: SiteSettings, doc: { title: string; seo: Seo; pa
 const MORPH_JS = "(function(){if(!('onpagereveal' in window))return;var K='v-morph';\nfunction sid(el){var u=el.currentSrc||el.getAttribute('src')||el.getAttribute('poster')||el.getAttribute('srcset')||'';var m=u.match(/\\/media\\/([\\w-]+)\\//);return m?m[1]:null}\nfunction vis(el){var r=el.getBoundingClientRect();return r.width>40&&r.height>40&&r.bottom>0&&r.top<innerHeight}\nfunction find(id){var l=document.querySelectorAll('img,video');for(var i=0;i<l.length;i++){if(sid(l[i])===id&&vis(l[i]))return l[i]}return null}\nfunction store(id){try{id?sessionStorage.setItem(K,id):sessionStorage.removeItem(K)}catch(x){}}\nfunction read(){try{return sessionStorage.getItem(K)}catch(x){return null}}\naddEventListener('pageswap',function(e){if(!e.viewTransition||!e.activation)return;var to=e.activation.entry.url.split('#')[0],el=null,id=null,as=document.querySelectorAll('a[href]');\nfor(var i=0;i<as.length&&!el;i++){if(as[i].href.split('#')[0]===to){var m=as[i].querySelector('img,video');if(m&&sid(m)&&vis(m)){el=m;id=sid(m)}}}\nif(!el){id=read();if(id)el=find(id)}\nif(!el){store(null);return}store(id);el.style.viewTransitionName=K});\naddEventListener('pagereveal',function(e){if(!e.viewTransition)return;var id=read();if(!id)return;var el=find(id);if(!el)return;el.style.viewTransitionName=K;e.viewTransition.finished.finally(function(){el.style.viewTransitionName=''})});\n})();";
 
 export function renderDocument(doc: PageDocument, ctx: RenderContext): string {
+  // Elke h2/h3 een anker, zodat inhoudsopgave en zoeken ernaar kunnen springen.
+  doc = { ...doc, tree: withHeadingAnchors(doc.tree) };
   const { site } = ctx;
+  const blocks = usesBlocks(doc.tree);
+  ctx = { ...ctx, path: doc.path, tree: doc.tree, searchSrc: `${doc.lang && doc.lang !== (site.seo?.lang ?? 'nl') ? `/${doc.lang}` : ''}/search.json` };
   const theme = siteTheme(site);
   const seo = site.seo ?? {};
   const title = pageTitle(site, doc);
@@ -420,7 +445,7 @@ export function renderDocument(doc: PageDocument, ctx: RenderContext): string {
     site.fontsHref ? `<link rel="stylesheet" href="${esc(site.fontsHref)}">` : '',
     reveal ? `<script>${RUNTIME_HEAD}</script>` : '',
     modeKey ? `<script>try{if(localStorage.getItem('v-mode')==='alt')document.documentElement.dataset.mode='alt'}catch(e){}</script>` : '',
-    `<style>${BASE_CSS}\n${transitionCss}\n${RUNTIME_CSS}\n${themeCss(theme, { mediaUrl: mu })}\n${modeKey ? colorModeCss(theme, modeKey) + '\n' + MODE_CSS : ''}\n${collectCss(doc.tree, ctx)}</style>`,
+    `<style>${BASE_CSS}\n${transitionCss}\n${RUNTIME_CSS}\n${themeCss(theme, { mediaUrl: mu })}\n${modeKey ? colorModeCss(theme, modeKey) + '\n' + MODE_CSS : ''}\n${blocks ? BLOCKS_CSS + '\n' : ''}${collectCss(doc.tree, ctx)}</style>`,
     site.analytics === 'vercel' ? '<script defer src="/_vercel/insights/script.js"></script>' : '',
     ...(doc.jsonLd ?? []).map((j) => `<script type="application/ld+json">${JSON.stringify(j).replace(/</g, '\\u003c')}</script>`),
     seo.headCode ?? '',
@@ -440,6 +465,7 @@ ${switcher}
 ${modeButton}
 ${hasSound ? `<script>${SOUND_SCRIPT}</script>` : ''}
 ${runtime ? `<script>${RUNTIME_JS}</script>` : ''}
+${blocks ? `<script>${BLOCKS_JS}</script>` : ''}
 </body>
 </html>
 `;

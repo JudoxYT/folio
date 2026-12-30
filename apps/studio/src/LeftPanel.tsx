@@ -98,7 +98,7 @@ function PagesTab() {
 
 // ── Lagen ────────────────────────────────────────────────────
 const ICON: Record<VNode['type'], string> = {
-  frame: '#', text: 'T', image: '▣', video: '▶', button: '◉', embed: '⧉', instance: '◇', collection: '▦', form: '✉', svg: '★',
+  frame: '#', text: 'T', image: '▣', video: '▶', button: '◉', embed: '⧉', instance: '◇', collection: '▦', form: '✉', svg: '★', widget: '✦',
 };
 
 function LayersTab() {

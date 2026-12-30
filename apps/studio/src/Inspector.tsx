@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import {
   findNode,
+  findParent,
   resolveProps,
   walk,
   type Breakpoint,
@@ -13,7 +14,7 @@ import {
 } from '@vystara/core';
 import { useStore, setProp, resetProp, setField, setHidden, openDoc, toast, patchState, resetBreakpoint, selectedIds, rotateSelection, flipSelection, resetTransform, alignSelection, distributeSelection, createSharedStyle, updateSharedStyle, variantName, variantSet, setTranslation, detachSharedStyle, renameSharedStyle, deleteSharedStyle } from './store';
 import { EffectsPanel } from './EffectsPanel';
-import { BUTTON_KEYS, BUTTON_LABEL, SVG_LIBRARY, TEXT_STYLE_KEYS, TEXT_STYLE_LABEL, recolorSvg, siteTheme, type FormField, type FormNode, type SvgNode } from '@vystara/core';
+import { BUTTON_KEYS, BUTTON_LABEL, SVG_LIBRARY, TEXT_STYLE_KEYS, TEXT_STYLE_LABEL, recolorSvg, siteTheme, blockDef, bprop, type FormField, type FormNode, type SvgNode, type WidgetNode, type FrameNode } from '@vystara/core';
 import { SeoPanel } from './SeoPanel';
 import { api } from './api';
 import { AssetSelect, ColorField, Num, Row, Section, Segmented, Select, Text, Toggle } from './ui';
@@ -149,6 +150,14 @@ function NodeInspector({ n }: { n: VNode }) {
         <Row label="Notitie">
           <Text multiline value={n.note} placeholder="Alleen zichtbaar in de Studio, bv. 'nog betere foto zoeken'" onChange={(v) => setField(n.id, 'note', v || undefined)} />
         </Row>
+        {(() => {
+          const par = findParent(tree, n.id)?.parent;
+          return par?.type === 'frame' && par.catalog ? (
+            <Row label="Categorie">
+              <Text value={n.data?.cat} placeholder="bv. Wapens (meer met komma's)" onChange={(v) => setData(n, 'cat', v.trim() || undefined)} />
+            </Row>
+          ) : null;
+        })()}
         <Row label="Muislabel">
           <Text value={n.data?.cursor} placeholder="bv. Bekijk (pilletje bij de muis)" onChange={(v) => setData(n, 'cursor', v || undefined)} />
         </Row>
@@ -588,6 +597,7 @@ function setData(n: VNode, key: string, value: string | undefined) {
 }
 
 function typeLabel(n: VNode) {
+  if (n.type === 'widget') return blockDef(n.kind)?.name ?? 'Blok';
   return { frame: 'Frame', text: 'Tekst', image: 'Afbeelding', video: 'Video', button: 'Knop', embed: 'Embed', instance: 'Component-instance', collection: 'Projecten-grid', form: 'Formulier', svg: 'SVG / icoon' }[n.type];
 }
 
@@ -732,6 +742,9 @@ function ContentSection({ n }: { n: VNode }) {
               {SVG_LIBRARY.filter((x) => x.category === 'Iconen').map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
             </select>
           </Row>
+          <Row label="">
+            <Toggle value={n.action === 'back'} onChange={(v) => set('action')(v ? 'back' : undefined)} label="Terug naar de vorige pagina (de link is de reserve)" />
+          </Row>
           {link}
         </Section>
       );
@@ -773,6 +786,10 @@ function ContentSection({ n }: { n: VNode }) {
           <Row label="">
             <Toggle value={!!n.soundToggle} onChange={set('soundToggle')} label="Knop 'Geluid aan'" />
           </Row>
+          <Row label="Doorspoelen">
+            <Select value={n.scrub ?? ''} onChange={(v) => set('scrub')(v || undefined)} options={[{ value: '', label: 'Nee, gewoon afspelen' }, { value: 'scroll', label: 'Volgt het scrollen' }, { value: 'drag', label: 'Met een schuif eronder' }]} />
+          </Row>
+          {n.scrub && <p className="vs-help">De video speelt dan niet vanzelf. Tip: exporteer met veel keyframes (bijvoorbeeld elke 5 frames) voor soepel doorspoelen.</p>}
         </Section>
       );
     case 'embed':
@@ -789,6 +806,9 @@ function ContentSection({ n }: { n: VNode }) {
           </Row>
           <Row label="">
             <Toggle value={n.controls !== false} onChange={(v) => set('controls')(v ? undefined : false)} label="Bedieningsknoppen tonen" />
+          </Row>
+          <Row label="">
+            <Toggle value={!!n.lite} onChange={(v) => set('lite')(v || undefined)} label="Snel laden: eerst alleen de thumbnail (YouTube)" />
           </Row>
           <p className="vs-help">Werkt met YouTube en Vimeo. Browsers spelen alleen gedempt vanzelf af; bezoekers zetten het geluid zelf aan.</p>
         </Section>
@@ -829,10 +849,13 @@ function ContentSection({ n }: { n: VNode }) {
             </Row>
           )}
           {link}
+          <SmartFrame n={n} />
         </Section>
       );
     case 'form':
       return <FormSection n={n} />;
+    case 'widget':
+      return <BlockSection n={n} />;
     case 'instance': {
       const comp = components.find((c) => c.id === n.component);
       const editable: VNode[] = [];
@@ -986,6 +1009,89 @@ function SelectRootHint() {
         Hoofdframe selecteren
       </button>
     </div>
+  );
+}
+
+/** Instellingen van een slim blok, gemaakt uit de beschrijving in BLOCKS. */
+function BlockSection({ n }: { n: WidgetNode }) {
+  const def = blockDef(n.kind);
+  if (!def) return null;
+  const setP = (k: string) => (v: unknown) => setField(n.id, 'props', { ...(n.props ?? {}), [k]: v });
+  return (
+    <Section title={def.name}>
+      <p className="vs-help">{def.description}</p>
+      {def.fields.map((f) => {
+        const v = bprop(n, f.key);
+        return (
+          <div key={f.key}>
+            {f.type === 'toggle' ? (
+              <Row label="">
+                <Toggle value={!!v} onChange={setP(f.key)} label={f.label} />
+              </Row>
+            ) : (
+              <Row label={f.label}>
+                {f.type === 'text' && <Text value={String(v ?? '')} placeholder={f.placeholder} onChange={setP(f.key)} />}
+                {f.type === 'textarea' && <textarea className="vs-input vs-mono" rows={Math.min(14, Math.max(4, String(v ?? '').split('\n').length + 1))} value={String(v ?? '')} placeholder={f.placeholder} onChange={(e) => setP(f.key)(e.target.value)} spellCheck={false} />}
+                {f.type === 'number' && <Num value={v === '' || v === undefined ? undefined : Number(v)} placeholder={f.placeholder} onChange={(x) => setP(f.key)(x ?? '')} />}
+                {f.type === 'select' && <Select value={String(v ?? '')} options={f.options ?? []} onChange={setP(f.key)} />}
+                {f.type === 'asset' && <AssetSelect kind="image" value={String(v || '') || undefined} onChange={(x) => setP(f.key)(x ?? '')} />}
+                {f.type === 'datetime' && <input className="vs-input" type="datetime-local" value={String(v ?? '')} onChange={(e) => setP(f.key)(e.target.value)} />}
+              </Row>
+            )}
+            {f.help && f.type !== 'toggle' && <p className="vs-help">{f.help}</p>}
+          </div>
+        );
+      })}
+    </Section>
+  );
+}
+
+/** Tabs, catalogus en slimme navigatie op een gewoon frame. */
+function SmartFrame({ n }: { n: FrameNode }) {
+  const set = (k: 'tabs' | 'catalog' | 'smartNav') => (v: unknown) => setField(n.id, k, v);
+  const nav = n.smartNav ?? {};
+  const cat = n.catalog ?? {};
+  const setNav = (k: string, v: unknown) => {
+    const next = { ...nav, [k]: v || undefined };
+    set('smartNav')(Object.values(next).some(Boolean) ? next : undefined);
+  };
+  return (
+    <>
+      <div className="vs-subhead">Slim gedrag</div>
+      <Row label="">
+        <Toggle value={!!n.tabs} onChange={(v) => { set('tabs')(v ? { style: 'line' } : undefined); if (v) set('catalog')(undefined); }} label="Tabs: elke laag hierin is een tab" />
+      </Row>
+      {n.tabs && (
+        <>
+          <Row label="Stijl">
+            <Segmented value={n.tabs.style ?? 'line'} onChange={(v) => set('tabs')({ style: v })} options={[{ value: 'line', label: 'Streep' }, { value: 'pills', label: 'Knoppen' }]} />
+          </Row>
+          <p className="vs-help">De naam van elke laag is de titel van de tab. In de Studio zie je alle tabs onder elkaar.</p>
+        </>
+      )}
+      <Row label="">
+        <Toggle value={!!n.catalog} onChange={(v) => { set('catalog')(v ? { search: true, filters: true } : undefined); if (v) set('tabs')(undefined); }} label="Catalogus: zoeken en filteren in de lagen hierin" />
+      </Row>
+      {n.catalog && (
+        <>
+          <Row label=""><Toggle value={cat.search !== false} onChange={(v) => set('catalog')({ ...cat, search: v })} label="Zoekveld" /></Row>
+          <Row label=""><Toggle value={cat.filters !== false} onChange={(v) => set('catalog')({ ...cat, filters: v })} label="Filterknoppen" /></Row>
+          <Row label="Zoektekst"><Text value={cat.placeholder} placeholder="Zoeken" onChange={(v) => set('catalog')({ ...cat, placeholder: v || undefined })} /></Row>
+          <Row label="Niks gevonden"><Text value={cat.empty} placeholder="Niks gevonden." onChange={(v) => set('catalog')({ ...cat, empty: v || undefined })} /></Row>
+          <p className="vs-help">Filters komen uit de categorie van elke laag hierin: selecteer een laag en vul bovenaan bij Categorie iets in (meer met komma's).</p>
+        </>
+      )}
+      <Row label="">
+        <Toggle value={!!nav.sticky} onChange={(v) => setNav('sticky', v)} label="Blijft bovenaan staan bij scrollen" />
+      </Row>
+      <Row label="">
+        <Toggle value={!!nav.indicator} onChange={(v) => setNav('indicator', v)} label="Streepje dat onder de menulinks meeschuift" />
+      </Row>
+      <Row label="">
+        <Toggle value={!!nav.mobileMenu} onChange={(v) => setNav('mobileMenu', v)} label="Mobiel menu (de tekstlinks gaan achter een knop)" />
+      </Row>
+      {(nav.sticky || nav.indicator || nav.mobileMenu) && <p className="vs-help">Bedoeld voor een kop (header). De huidige pagina wordt in het menu vanzelf gemarkeerd.</p>}
+    </>
   );
 }
 

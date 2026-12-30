@@ -1,6 +1,6 @@
 import { EFFECT_PRESETS, type Easing, type Effects, type Motion, type VNode } from '@vystara/core';
 import { setField, useStore, flushSave } from './store';
-import { ColorField, Num, Row, Section, Select, Toggle } from './ui';
+import { ColorField, Num, Row, Section, Select, Text, Toggle } from './ui';
 
 const EASINGS: { value: Easing; label: string }[] = [
   { value: 'smooth', label: 'Soepel' },
@@ -42,6 +42,7 @@ const ADD: { kind: Kind; label: string; make: (n: VNode) => Effects[Kind] }[] = 
   { kind: 'tilt', label: '3D-kantelen naar de muis', make: () => ({ max: 7 }) },
   { kind: 'jelly', label: 'Jelly-letters bij hover', make: () => true },
   { kind: 'lightbox', label: 'Lightbox (groot openen)', make: () => true },
+  { kind: 'tooltip', label: 'Uitleg bij de muis (tooltip)', make: () => ({ text: 'Uitleg' }) },
 ];
 
 export function EffectsPanel({ n }: { n: VNode }) {
@@ -222,6 +223,15 @@ export function EffectsPanel({ n }: { n: VNode }) {
             <Num value={fx.loop.delay ?? 0} min={0} step={0.5} suffix="s" onChange={(v) => put('loop', { ...fx.loop!, delay: v || undefined })} />
           </Row>
           {fx.loop.kind === 'shoot' && <p className="vs-help">Zet de laag linksboven in een sectie met "afknippen" aan; hij schiet dan schuin over de sectie.</p>}
+        </Block>
+      )}
+
+      {fx.tooltip && (
+        <Block title="Uitleg bij de muis" onRemove={() => put('tooltip', undefined)}>
+          <Row label="Tekst">
+            <Text value={fx.tooltip.text} onChange={(v) => put('tooltip', { text: v })} />
+          </Row>
+          <p className="vs-help">Verschijnt naast de muis als je erboven hangt, en bij focus met het toetsenbord.</p>
         </Block>
       )}
 

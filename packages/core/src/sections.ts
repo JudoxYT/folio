@@ -9,6 +9,8 @@ import type { ButtonKey, TextStyleKey } from './theme.js';
 import { uid } from './tree.js';
 import { SVG_LIBRARY } from './svg.js';
 import { contactForm } from './defaults.js';
+import { newWidget } from './blocks.js';
+import type { WidgetKind, WidgetNode } from './types.js';
 
 type P<T> = Omit<Partial<T>, 'type'>;
 
@@ -109,6 +111,16 @@ const split = (name: string, left: VNode, right: VNode, gap = 64): FrameNode =>
 
 const reveal = { reveal: { from: { opacity: 0, y: 32 }, duration: 800, stagger: 90 } };
 
+/** Een slim blok (zie blocks.ts) met eigen instellingen. */
+const W = (kind: WidgetKind, props: Record<string, string | number | boolean> = {}, extra: P<WidgetNode> = {}): WidgetNode => {
+  const w = newWidget(kind);
+  return { ...w, ...extra, props: { ...w.props, ...props } };
+};
+
+/** Opvallend vlak met een accentstreep: tip, waarschuwing of belangrijk punt. */
+const callout = (title: string, text: string) =>
+  F('Callout', { layout: { mode: 'vertical', gap: 6, padding: [18, 22, 18, 22] }, size: { width: 'fill' }, style: { fill: 'token:surface', radius: 12, stroke: 'token:accent', strokeWidth: 0, shadow: 'inset 4px 0 0 var(--accent)' } }, [T('h4', title), T('body', text, { style: { color: 'token:muted' } })]);
+
 /** Leeg: plak in het rechterpaneel de link van je eigen video (YouTube of Vimeo). */
 export const SHOWREEL_EMBED = '';
 
@@ -116,7 +128,7 @@ export const SHOWREEL_EMBED = '';
 export interface SectionTemplate {
   id: string;
   name: string;
-  category: 'Hero' | 'Werk' | 'Inhoud' | 'Media' | 'Contact' | 'Scheiding';
+  category: 'Hero' | 'Werk' | 'Inhoud' | 'Wiki en info' | 'Interactief' | 'Media' | 'Contact' | 'Scheiding';
   description: string;
   build: () => FrameNode;
 }
@@ -394,5 +406,115 @@ export const SECTION_LIBRARY: SectionTemplate[] = [
     category: 'Scheiding',
     description: 'Zachte boog als overgang tussen secties.',
     build: () => F('Scheiding', { layout: { mode: 'vertical' }, size: { width: 'fill' } }, [Icon('div-curve', { size: { width: 'fill', height: 'fixed', h: 90 }, colors: ['token:surface'] })]),
+  },
+  // ── Wiki en info (uit de Mythox-site) ──
+  {
+    id: 'wiki-page',
+    name: 'Wiki-pagina',
+    category: 'Wiki en info',
+    description: 'Paginamenu links, tekst in het midden, \u201cop deze pagina\u201d rechts. Kruimelpad en vorige/volgende vullen zichzelf.',
+    build: () =>
+      F('Wiki', { tag: 'section', layout: { mode: 'vertical', padding: [56, 48, 96, 48], align: 'center' }, size: { width: 'fill' }, responsive: { mobile: { layout: { padding: [28, 20, 64, 20] } } } }, [
+        F('Wiki-rij', { layout: { mode: 'horizontal', gap: 56, align: 'start' }, size: { width: 'fill', maxW: 1320 }, responsive: { tablet: { layout: { gap: 36 } }, mobile: { layout: { mode: 'vertical', gap: 24 } } } }, [
+          F('Zijkant', { layout: { mode: 'vertical', gap: 18 }, size: { width: 'fixed', w: 230 }, responsive: { mobile: { size: { width: 'fill' } } } }, [W('search', { look: 'field', label: 'Zoek in de wiki' }, { size: { width: 'fill' } }), W('sidebar', { title: 'Wiki' }, { size: { width: 'fill' } })]),
+          F('Blad', { tag: 'article', layout: { mode: 'vertical', gap: 22 }, size: { width: 'fill', maxW: 780 } }, [
+            W('breadcrumbs'),
+            T('h1', 'Titel van de pagina'),
+            T('large', 'Een korte intro: waar gaat deze pagina over, en wat weet je straks?', { style: { color: 'token:muted' } }),
+            T('h2', 'Eerste onderwerp'),
+            T('body', 'Schrijf hier de uitleg. Elke kop (h2) komt vanzelf in \u201cop deze pagina\u201d rechts, en in de zoekfunctie.'),
+            callout('Goed om te weten', 'Een callout trekt de aandacht naar \u00e9\u00e9n belangrijk punt.'),
+            T('h2', 'Tweede onderwerp'),
+            T('body', 'Nog meer uitleg. Gebruik gerust een tabel, tabs of stappen.'),
+            W('table'),
+            T('h2', 'Derde onderwerp'),
+            T('body', 'Onderaan staan vanzelf de vorige en volgende pagina uit dezelfde map.'),
+            W('pagenav'),
+          ]),
+          W('toc', {}, { size: { width: 'fixed', w: 200 }, responsive: { tablet: { hidden: true } } }),
+        ]),
+      ]),
+  },
+  {
+    id: 'callout',
+    name: 'Callout',
+    category: 'Wiki en info',
+    description: 'Een opvallend vlak voor een tip, waarschuwing of belangrijk punt.',
+    build: () => Section('Callout', { maxW: 860, pad: [48, 48, 48, 48] }, [callout('Tip', 'Zet hier het belangrijkste dat iemand moet weten.')]),
+  },
+  {
+    id: 'steps',
+    name: 'Stappen',
+    category: 'Wiki en info',
+    description: 'Genummerde stappen onder elkaar, zoals een handleiding.',
+    build: () =>
+      Section('Stappen', { maxW: 860, gap: 28 }, [
+        T('h2', 'Zo werkt het'),
+        ...[
+          ['Maak een account', 'Leg kort uit wat iemand in deze stap doet.'],
+          ['Kies wat je wilt', 'Een tweede stap, ook in \u00e9\u00e9n of twee zinnen.'],
+          ['Klaar!', 'De laatste stap, en wat er daarna gebeurt.'],
+        ].map(([h, t], i) =>
+          F(`Stap ${i + 1}`, { layout: { mode: 'horizontal', gap: 20, align: 'start' }, size: { width: 'fill' } }, [
+            F('Nummer', { layout: { mode: 'vertical', align: 'center', justify: 'center' }, size: { width: 'fixed', w: 44, height: 'fixed', h: 44 }, style: { fill: 'token:accent', radius: 999 } }, [T('h4', String(i + 1), { style: { color: 'token:accentText' } })]),
+            stack('Tekst', 6, [T('h3', h), T('body', t, { style: { color: 'token:muted' } })]),
+          ]),
+        ),
+      ]),
+  },
+  {
+    id: 'tabs',
+    name: 'Tabs',
+    category: 'Interactief',
+    description: 'Tabbladen: elke laag in het tabs-frame is een tab, met de laagnaam als titel.',
+    build: () =>
+      Section('Tabs', { gap: 28 }, [
+        T('h2', 'Kies een onderwerp'),
+        F('Tabs', { tabs: { style: 'line' }, layout: { mode: 'vertical' }, size: { width: 'fill' } }, ['Eerste', 'Tweede', 'Derde'].map((n, i) =>
+          split(n, stack('Tekst', 16, [T('h3', `${n} onderwerp`), T('body', 'De inhoud van deze tab. Alles wat in deze laag staat, verschijnt als je op de tab klikt.')]), Img(`Beeld ${i + 1}`, { size: { width: 'fill', aspectRatio: '16 / 10' } }), 48),
+        )),
+      ]),
+  },
+  {
+    id: 'catalog',
+    name: 'Catalogus met filters',
+    category: 'Interactief',
+    description: 'Kaarten met een zoekveld en filters. Geef elke kaart een categorie via data "cat".',
+    build: () =>
+      Section('Catalogus', { gap: 28 }, [
+        T('h2', 'Alles op een rij'),
+        F('Kaarten', { catalog: { search: true, filters: true, placeholder: 'Zoek op naam' }, layout: { mode: 'grid', columns: 3, gap: 20, rowGap: 20 }, size: { width: 'fill' }, responsive: { tablet: { layout: { columns: 2 } }, mobile: { layout: { columns: 1 } } } },
+          [['Zwaard', 'Wapens'], ['Boog', 'Wapens'], ['Helm', 'Harnas'], ['Borstplaat', 'Harnas'], ['Brood', 'Eten'], ['Appel', 'Eten']].map(([n, c]) =>
+            F(n, { data: { cat: c }, layout: { mode: 'vertical', gap: 8, padding: [20, 20, 20, 20] }, size: { width: 'fill' }, style: { fill: 'token:surface', radius: 14 } }, [Img('Beeld', { size: { width: 'fill', aspectRatio: '4 / 3' } }), T('h4', n), T('small', c, { style: { color: 'token:muted' } })]),
+          ),
+        ),
+      ]),
+  },
+  {
+    id: 'compare',
+    name: 'Vergelijken',
+    category: 'Interactief',
+    description: 'Pakketten of ranks naast elkaar, met zoeken, kolommen kiezen en \u201calleen verschillen\u201d.',
+    build: () => Section('Vergelijken', { gap: 28 }, [T('h2', 'Vergelijk de pakketten'), W('compare')]),
+  },
+  {
+    id: 'countdown',
+    name: 'Aftellen',
+    category: 'Interactief',
+    description: 'Groot aftellen naar een lancering of opening, met een kopieerknop eronder.',
+    build: () =>
+      Section('Aftellen', { align: 'center', gap: 28, scheme: 'contrast' }, [
+        T('label', 'Binnenkort'),
+        T('display', 'We gaan bijna open', { style: { textAlign: 'center' } }),
+        W('countdown', { date: new Date(Date.now() + 14 * 864e5).toISOString().slice(0, 10) + 'T20:00' }),
+        W('copy'),
+      ]),
+  },
+  {
+    id: 'hotspots',
+    name: 'Kaart met punten',
+    category: 'Interactief',
+    description: 'Een kaart of foto met punten waar je op klikt voor uitleg.',
+    build: () => Section('Kaart', { gap: 28 }, [T('h2', 'Ontdek de kaart'), T('body', 'Klik op een punt voor meer uitleg. Inzoomen kan met de knoppen of door te dubbelklikken.', { style: { color: 'token:muted' } }), W('hotspots')]),
   },
 ];

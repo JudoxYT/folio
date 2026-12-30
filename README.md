@@ -58,6 +58,15 @@ De bibliotheek bevat iconen, socials (Instagram, YouTube, Twitch, TikTok, Discor
 ### Interacties en effecten
 Verschijnen bij scrollen (ook één voor één), scroll transform, scroll- en muis-parallax, hover en klikken, lopende band, typemachine en scramble, ronddraaien en lightbox. Bezoekers met "beperkte beweging" zien alles direct. Per laag kun je effecten op telefoons uitzetten.
 
+### Slimme blokken (Invoegen → Blokken)
+Blokken die zelf iets doen. Je stelt ze rechts in; zonder JavaScript blijft alles leesbaar.
+- **Navigatie**: inhoudsopgave die zichzelf maakt uit je koppen en meeloopt, kruimelpad (met structured data), paginamenu voor een map zoals /wiki/, vorige/volgende, zoeken in je hele site (Ctrl+K, zonder externe dienst; bij publiceren komt er een `search.json` bij) en een zwevende sectiebalk met toetsen 1 t/m 9.
+- **Inhoud**: echte tabellen (één regel per rij, kolommen met |).
+- **Interactief**: vergelijkingstabel met zoeken, kolommen kiezen en "alleen verschillen", aftellen naar een datum in elke tijdzone, mededelingsbalk die weggeklikt weg blijft tot de tekst verandert, kopieerknop, afbeelding met punten (inzoomen en slepen) en een lijst uit een JSON-adres.
+- **Slim frame** (rechts onder *Slim gedrag*): tabs (elke laag is een tab), catalogus met zoeken en filters met aantallen, en een slimme kop die bovenaan blijft staan, een streepje onder het menu laat meeschuiven en op een telefoon een mobiel menu krijgt.
+- **Verder**: uitleg bij de muis (Effecten → tooltip), video die het scrollen of een schuif volgt, snelle YouTube-embed (eerst de thumbnail), knop "terug naar de vorige pagina", vloeiende uitklappers, en een anker op elke h2/h3.
+- **Secties**: Wiki-pagina, Callout, Stappen, Tabs, Catalogus met filters, Vergelijken, Aftellen en Kaart met punten.
+
 ### SEO
 - **Per pagina**: een score met concrete verbeterpunten (titel, omschrijving, één h1, kopvolgorde, alt-teksten, interne links, hoeveelheid tekst, zoekterm), een Google-voorbeeld en een voorbeeld van een gedeelde link.
 - **Automatisch**: JSON-LD structured data (website, organisatie of persoon met je socialprofielen, paginatypes, projecten als VideoObject met broodkruimels), `sitemap.xml` met datums, `robots.txt`, canonical, Open Graph, Twitter cards, en preload van de hero en fonts.

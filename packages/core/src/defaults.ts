@@ -1,3 +1,4 @@
+import { newWidget } from './blocks.js';
 import type {
   ButtonNode,
   CollectionNode,
@@ -290,7 +291,8 @@ export function newNode(type: VNode['type']): VNode {
     case 'svg': {
       const it = SVG_LIBRARY.find((x) => x.id === 'arrow-right') ?? SVG_LIBRARY[0];
       return { id: uid(), type: 'svg', name: it.name, svg: it.svg, colors: [...it.colors] };
-    }
+    }    case 'widget':
+      return newWidget('table');
   }
 }
 

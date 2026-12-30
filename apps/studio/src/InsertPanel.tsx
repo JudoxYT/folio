@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
+  BLOCKS,
+  newWidget,
   SECTION_LIBRARY,
   SVG_LIBRARY,
   cloneWithNewIds,
@@ -15,7 +17,7 @@ import {
 import { RenderNode } from './Canvas';
 import { deleteSavedSection, insertNode, insertTree, insertType, useStore } from './store';
 
-type Tab = 'elements' | 'sections' | 'saved' | 'svg';
+type Tab = 'elements' | 'blocks' | 'sections' | 'saved' | 'svg';
 
 const ELEMENTS: { type: VNode['type']; label: string; icon: string; hint: string }[] = [
   { type: 'frame', label: 'Frame', icon: '<rect x="4" y="4" width="16" height="16" rx="2"/>', hint: 'F' },
@@ -35,11 +37,12 @@ export function InsertPanel() {
   return (
     <div>
       <div className="vs-insert-tabs">
-        {([['sections', 'Secties'], ['elements', 'Elementen'], ['svg', 'Iconen & vormen'], ['saved', `Opgeslagen${sections.length ? ` (${sections.length})` : ''}`]] as [Tab, string][]).map(([k, l]) => (
+        {([['sections', 'Secties'], ['elements', 'Elementen'], ['blocks', 'Blokken'], ['svg', 'Iconen & vormen'], ['saved', `Opgeslagen${sections.length ? ` (${sections.length})` : ''}`]] as [Tab, string][]).map(([k, l]) => (
           <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>
         ))}
       </div>
       {tab === 'elements' && <Elements />}
+      {tab === 'blocks' && <Blocks />}
       {tab === 'sections' && <Library />}
       {tab === 'saved' && <Saved />}
       {tab === 'svg' && <Svgs />}
@@ -59,6 +62,34 @@ function Elements() {
         ))}
       </div>
       <p className="vs-help">Wordt ingevoegd in het geselecteerde frame, of na de geselecteerde laag.</p>
+    </>
+  );
+}
+
+/** Slimme blokken: zoeken, inhoudsopgave, tabel, vergelijken, aftellen, ... */
+function Blocks() {
+  const cats = [...new Set(BLOCKS.map((b) => b.category))];
+  return (
+    <>
+      <p className="vs-help">Blokken die zelf iets doen. Hun instellingen staan rechts. Kant-en-klaar met tekst eromheen: zie Secties → Wiki en info en Interactief.</p>
+      {cats.map((c) => (
+        <div key={c}>
+          <div className="vs-cat">{c}</div>
+          <div className="vs-block-list">
+            {BLOCKS.filter((b) => b.category === c).map((b) => (
+              <button key={b.kind} className="vs-block-item" onClick={() => insertNode(newWidget(b.kind))} title={b.description}>
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" dangerouslySetInnerHTML={{ __html: b.icon }} />
+                <span>
+                  <b>{b.name}</b>
+                  <small>{b.description}</small>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="vs-cat">Slim frame</div>
+      <p className="vs-help">Tabs, een catalogus met zoeken en filters, en een slimme kop (vast bovenaan, streepje onder het menu, mobiel menu) zet je aan op een gewoon frame: selecteer het frame en kijk rechts onder Slim gedrag.</p>
     </>
   );
 }

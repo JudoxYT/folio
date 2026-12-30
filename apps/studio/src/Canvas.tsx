@@ -34,6 +34,12 @@ import {
   SCHEME_ROLE_LABEL,
   withSharedStyle,
   localText,
+  renderWidget,
+  tabBar,
+  catalogBar,
+  BLOCKS_CSS,
+  type PageRef,
+  type SiteSettings,
 } from '@vystara/core';
 import { mutate, select, useStore, setField, openDoc, moveNode, selectedIds, setRotation, setTranslation, duplicateSelection, uploadAndInsert } from './store';
 
@@ -44,6 +50,11 @@ export interface RenderCtx {
   styles?: Record<string, { style: import('@vystara/core').Style }>;
   /** Taal die je bewerkt (null = hoofdtaal). */
   lang?: string | null;
+  /** Voor de slimme blokken: site, alle pagina's, het pad en de hele pagina. */
+  site?: SiteSettings | null;
+  pages?: PageRef[];
+  path?: string;
+  tree?: FrameNode;
 }
 
 export function RenderNode({ node, parentMode, ctx }: { node: VNode; parentMode: LayoutMode; ctx: RenderCtx }): ReactNode {
@@ -69,6 +80,14 @@ export function RenderNode({ node, parentMode, ctx }: { node: VNode; parentMode:
       const raw = node.type === 'frame' ? node.tag ?? 'div' : 'div';
       const Tag = (raw === 'details' || raw === 'summary' ? 'div' : raw) as 'div';
       const el = <Tag {...common} className={cls()}>{kids}{node.type === 'collection' && !node.children?.length && <div className="v-placeholder">Nog geen projecten</div>}</Tag>;
+      // Tabs en catalogus: de balk erboven tonen; in de Studio blijven alle tabs zichtbaar om te bewerken.
+      if (node.type === 'frame' && (node.tabs || node.catalog) && node.children.length)
+        return (
+          <>
+            <div className="vs-block-bar" style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: node.tabs ? tabBar(node) : catalogBar(node).replace(' hidden>', '>') }} />
+            {el}
+          </>
+        );
       if (node.type === 'collection' && (node.filters || node.viewToggle)) {
         const cats = [...new Set((node.children ?? []).map((c) => c.data?.label).filter(Boolean))];
         return (
@@ -146,8 +165,19 @@ export function RenderNode({ node, parentMode, ctx }: { node: VNode; parentMode:
     }
     case 'instance':
       return <div {...common} className="v-placeholder">Component ontbreekt</div>;
+    case 'widget':
+      return (
+        <div
+          {...common}
+          className={cls('vs-block')}
+          dangerouslySetInnerHTML={{ __html: renderWidget(node, { site: ctx.site ?? ({} as SiteSettings), assets: ctx.assets, pages: ctx.pages, path: ctx.path, tree: ctx.tree }, '', '') }}
+        />
+      );
   }
 }
+
+/** In de Studio staan zwevende en verborgen delen van de blokken gewoon in beeld. */
+const STUDIO_BLOCKS_CSS = `.vs-block *{pointer-events:none}.vs-board .v-secnav{position:relative!important;translate:none;inset:auto;flex-direction:row!important}.vs-board .v-toc.v-sticky{position:static;max-height:none}.vs-board .v-sticky-top{position:relative}.vs-board .v-cmp-tools[hidden],.vs-board .v-hot-zoom[hidden],.vs-board .v-catbar{display:flex}.vs-board .v-side details>summary{display:none}.vs-board .v-tabline{opacity:0}.vs-board .v-hot-list{display:none}`;
 
 type Fmt = 'b' | 'i' | 'u' | 's' | 'mark' | 'code';
 const FMT: Record<Fmt, [string, string]> = { b: ['**', '**'], i: ['*', '*'], u: ['__', '__'], s: ['~~', '~~'], mark: ['==', '=='], code: ['`', '`'] };
@@ -401,7 +431,8 @@ function edgeCursor(edge: Edge, rot: number) {
 const ROTATE_CURSOR = `url("data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6" fill="none" stroke="white" stroke-width="4" stroke-linecap="round"/><path d="M20 12a8 8 0 1 1-2.3-5.6" fill="none" stroke="black" stroke-width="2" stroke-linecap="round"/><path d="M20 3v5h-5" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 3v5h-5" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>')}") 12 12, grab`;
 
 export function Canvas() {
-  const { tree, bp, zoom, assets, components, projects, site, selection, extra, hover, editingText, doc, lang, split } = useStore();
+  const { tree, bp, zoom, assets, components, projects, site, selection, extra, hover, editingText, doc, lang, split, pages } = useStore();
+  const pageRefs = useMemo<PageRef[]>(() => pages.filter((p) => p.kind === 'page').map((p) => ({ slug: p.slug, title: p.title, path: p.slug ? `/${p.slug}/` : '/', sort: p.sort })), [pages]);
   const viewport = useRef<HTMLDivElement>(null);
   const [rects, setRects] = useState<{ sel: DOMRect | null; hov: DOMRect | null; extra: DOMRect[] }>({ sel: null, hov: null, extra: [] });
   const [dropLine, setDropLine] = useState<DOMRect | null>(null);
@@ -682,7 +713,18 @@ export function Canvas() {
   if (!expanded || !site) return <div className="vs-canvas-empty">Kies links een pagina</div>;
 
   const width = BREAKPOINT_CANVAS[bp];
-  const ctx: RenderCtx = { bp, assets: assetMap, editingText, styles: siteTheme(site).styles, lang };
+  const curPage = doc?.kind === 'page' ? pages.find((p) => p.id === doc.id) : undefined;
+  const ctx: RenderCtx = {
+    bp,
+    assets: assetMap,
+    editingText,
+    styles: siteTheme(site).styles,
+    lang,
+    site,
+    pages: pageRefs,
+    path: curPage ? (curPage.slug ? `/${curPage.slug}/` : '/') : undefined,
+    tree: expanded,
+  };
   // Naast elkaar: bij desktop zie je mobiel ernaast, anders desktop (kleiner).
   const altBp: Breakpoint = bp === 'desktop' ? 'mobile' : 'desktop';
   const altWidth = BREAKPOINT_CANVAS[altBp];
@@ -916,7 +958,7 @@ export function Canvas() {
         if ((e.target as HTMLElement).closest('a')) e.preventDefault();
       }}
     >
-      <style>{BASE_CSS.replace(/html,body\{[^}]*\}/, '').replace(/body\{[^}]*\}/, '')}{'\n'}{RUNTIME_CSS.replace(/html\{[^}]*\}/, '')}{'\n'}{themeCss(siteTheme(site), { bp, root: '.vs-board' })}{split ? '\n' + themeCss(siteTheme(site), { bp: altBp, root: '.vs-board-alt' }) : ''}</style>
+      <style>{BASE_CSS.replace(/html,body\{[^}]*\}/, '').replace(/body\{[^}]*\}/, '')}{'\n'}{RUNTIME_CSS.replace(/html\{[^}]*\}/, '')}{'\n'}{BLOCKS_CSS}{'\n'}{STUDIO_BLOCKS_CSS}{'\n'}{themeCss(siteTheme(site), { bp, root: '.vs-board' })}{split ? '\n' + themeCss(siteTheme(site), { bp: altBp, root: '.vs-board-alt' }) : ''}</style>
       <div className={`vs-board-wrap${split ? ' split' : ''}`} style={{ width: width * zoom + 160 + (split ? altWidth * altZoom + 56 : 0) }}>
         <div className="vs-board-col">
           <div className="vs-board-label">{docLabel()} · {width}px</div>
