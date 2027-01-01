@@ -261,17 +261,40 @@ export function deleteAssetRow(id: string) {
 
 // ── Revisies ─────────────────────────────────────────────────
 const REVISION_INTERVAL_MS = 2 * 60 * 1000;
-const REVISION_KEEP = 100;
+/**
+ * Per pagina, project of component: de laatste 10 publicaties en daarnaast de laatste 20 gewone bewerkingen.
+ * Publicaties hebben een notitie ("Gepubliceerd …"), gewone bewerkingen niet; de geschiedenis in de editor
+ * toont ze ook zo. Ze tellen apart, zodat veel bewerken nooit je publicaties wegdrukt.
+ */
+export const REVISION_KEEP_PUBLISHED = 10;
+export const REVISION_KEEP_EDITS = 20;
 
-/** Bewaar de vorige versie, maar hooguit eens per 2 minuten per document. */
+function pruneRevisions(kind: string, docId: string) {
+  for (const [published, keep] of [[true, REVISION_KEEP_PUBLISHED], [false, REVISION_KEEP_EDITS]] as const) {
+    const which = published ? 'note IS NOT NULL' : 'note IS NULL';
+    db.prepare(`DELETE FROM revisions WHERE doc_kind = ? AND doc_id = ? AND ${which} AND id NOT IN (
+      SELECT id FROM revisions WHERE doc_kind = ? AND doc_id = ? AND ${which} ORDER BY created_at DESC, rowid DESC LIMIT ?)`).run(kind, docId, kind, docId, keep);
+  }
+}
+
+/**
+ * Bewaar de vorige versie, maar hooguit eens per 2 minuten per document (publiceren altijd).
+ * Precies gelijk aan de laatst bewaarde versie? Dan komt er geen kopie bij. Bij publiceren worden alleen de
+ * notitie en de tijd van die laatste versie bijgewerkt, zodat je blijft zien wanneer je gepubliceerd hebt.
+ * Een gewone bewerking laat hem zoals hij is (anders zou hij het label "gepubliceerd" kunnen wissen).
+ */
 function maybeRevision(kind: string, docId: string, tree: FrameNode, prevUpdatedAt: string, note?: string, force = false) {
-  const last = db.prepare('SELECT created_at FROM revisions WHERE doc_kind = ? AND doc_id = ? ORDER BY created_at DESC LIMIT 1').get(kind, docId) as { created_at: string } | undefined;
+  const last = db.prepare('SELECT id, created_at FROM revisions WHERE doc_kind = ? AND doc_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1').get(kind, docId) as { id: string; created_at: string } | undefined;
   if (!force && last && Date.now() - Date.parse(last.created_at) < REVISION_INTERVAL_MS) return;
+  const json = JSON.stringify(tree);
+  if (last && (db.prepare('SELECT tree FROM revisions WHERE id = ?').get(last.id) as { tree: string }).tree === json) {
+    if (note) db.prepare('UPDATE revisions SET note = ?, created_at = ? WHERE id = ?').run(note, now(), last.id);
+    return;
+  }
   db.prepare('INSERT INTO revisions (id, doc_kind, doc_id, tree, note, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
-    uid('r'), kind, docId, JSON.stringify(tree), note ?? null, force ? now() : prevUpdatedAt,
+    uid('r'), kind, docId, json, note ?? null, force ? now() : prevUpdatedAt,
   );
-  db.prepare(`DELETE FROM revisions WHERE doc_kind = ? AND doc_id = ? AND id NOT IN (
-    SELECT id FROM revisions WHERE doc_kind = ? AND doc_id = ? ORDER BY created_at DESC LIMIT ?)`).run(kind, docId, kind, docId, REVISION_KEEP);
+  pruneRevisions(kind, docId);
 }
 export function addRevision(kind: string, docId: string, tree: FrameNode, note: string) {
   maybeRevision(kind, docId, tree, now(), note, true);
@@ -404,5 +427,99 @@ export function dailyBackup() {
     console.error('Back-up maken mislukt:', (e as Error).message);
   }
 }
+
+// ── Eenmalige opruiming van de versiegeschiedenis (Folio 0.1.10) ──
+// Tot en met 0.1.9 kwam er bij elk publiceren van elke pagina een versie bij, ook als er niets veranderd was.
+// Dit haalt die dubbele versies één keer weg, past de nieuwe aantallen toe en maakt het bestand echt kleiner.
+const CLEANUP_KEY = 'revisions_cleanup_v1';
+const CLEANUP_MAX_ATTEMPTS = 3;
+type CleanupState = { done?: boolean; attempts?: number; error?: string; at?: string; removed?: number; backup?: string };
+
+export function cleanupRevisionsOnce(): CleanupState | null {
+  const state = getKv<CleanupState | null>(CLEANUP_KEY, null);
+  if (state?.done || (state?.attempts ?? 0) >= CLEANUP_MAX_ATTEMPTS) return null;
+  const attempts = (state?.attempts ?? 0) + 1;
+  const fail = (what: string, e: unknown) => {
+    const error = `${what}: ${(e as Error)?.message ?? e}`;
+    console.error(`Versiegeschiedenis opruimen overgeslagen (poging ${attempts} van ${CLEANUP_MAX_ATTEMPTS}). ${error}`);
+    try { setKv(CLEANUP_KEY, { attempts, error, at: now() }); } catch { /* dan volgende keer opnieuw */ }
+    return null;
+  };
+  const total = (db.prepare('SELECT COUNT(*) AS n FROM revisions').get() as { n: number }).n;
+  if (!total) {
+    setKv(CLEANUP_KEY, { done: true, at: now(), removed: 0 });
+    return null;
+  }
+
+  // 1. Eerst een back-up. Mislukt die, dan ruimen we niets op. (Eigen naam, zodat de dagelijkse back-up
+  //    hem nooit weggooit; bestanden als versie-*.db in dezelfde map blijven onaangeroerd.)
+  let backupName = '';
+  try {
+    const dir = path.join(config.dataDir, 'backup');
+    fs.mkdirSync(dir, { recursive: true });
+    const base = path.basename(paths.db, '.db');
+    const stamp = new Date().toISOString().slice(0, 19).replace('T', '-').replace(/:/g, '');
+    let file = path.join(dir, `${base}-voor-opruimen-${stamp}.db`);
+    for (let i = 2; fs.existsSync(file); i++) file = path.join(dir, `${base}-voor-opruimen-${stamp}-${i}.db`);
+    db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    // Controleren of de back-up echt compleet en leesbaar is.
+    const copy = new Database(file);
+    try {
+      const n = (copy.prepare('SELECT COUNT(*) AS n FROM revisions').get() as { n: number }).n;
+      const ok = (copy.prepare('PRAGMA quick_check').get() as Record<string, string>)?.quick_check;
+      if (n !== total || ok !== 'ok') throw new Error(`back-up klopt niet (${n} van ${total} versies, controle: ${ok})`);
+    } finally {
+      copy.close();
+    }
+    backupName = path.basename(file);
+  } catch (e) {
+    return fail('back-up mislukt', e);
+  }
+
+  // 2. Opruimen in één keer: alles of niets.
+  let removed = 0;
+  try {
+    db.transaction(() => {
+      const docs = db.prepare('SELECT DISTINCT doc_kind, doc_id FROM revisions').all() as { doc_kind: string; doc_id: string }[];
+      const del = db.prepare('DELETE FROM revisions WHERE id = ?');
+      for (const d of docs) {
+        const rows = db.prepare('SELECT id, tree, note FROM revisions WHERE doc_kind = ? AND doc_id = ? ORDER BY created_at, rowid').all(d.doc_kind, d.doc_id) as { id: string; tree: string; note: string | null }[];
+        // Reeksen van versies die precies gelijk zijn aan de versie ervoor worden er één: de laatste publicatie
+        // uit de reeks (zodat je blijft zien wanneer je gepubliceerd hebt), of anders de laatste versie.
+        for (let i = 0; i < rows.length; ) {
+          let j = i;
+          while (j + 1 < rows.length && rows[j + 1].tree === rows[i].tree) j++;
+          const run = rows.slice(i, j + 1);
+          const keep = [...run].reverse().find((r) => r.note !== null) ?? run[run.length - 1];
+          for (const r of run) if (r !== keep) { del.run(r.id); removed++; }
+          i = j + 1;
+        }
+        const before = (db.prepare('SELECT COUNT(*) AS n FROM revisions WHERE doc_kind = ? AND doc_id = ?').get(d.doc_kind, d.doc_id) as { n: number }).n;
+        pruneRevisions(d.doc_kind, d.doc_id);
+        removed += before - (db.prepare('SELECT COUNT(*) AS n FROM revisions WHERE doc_kind = ? AND doc_id = ?').get(d.doc_kind, d.doc_id) as { n: number }).n;
+      }
+      setKv(CLEANUP_KEY, { done: true, at: now(), removed, backup: backupName });
+    })();
+  } catch (e) {
+    return fail('opruimen mislukt, er is niets veranderd', e);
+  }
+
+  // 3. Het bestand echt kleiner maken. Mislukt dit, dan is de geschiedenis wel al opgeruimd;
+  //    SQLite hergebruikt de vrijgekomen ruimte dan voor nieuwe gegevens.
+  try {
+    db.exec('VACUUM');
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+  } catch (e) {
+    console.warn('Bestand kleiner maken (VACUUM) mislukt:', (e as Error).message);
+  }
+  console.log(`Versiegeschiedenis opgeruimd: ${removed} van ${total} versies weg. Back-up: backup/${backupName}`);
+  return { done: true, removed, backup: backupName };
+}
+try {
+  cleanupRevisionsOnce();
+} catch (e) {
+  console.error('Versiegeschiedenis opruimen overgeslagen:', (e as Error).message);
+}
+
 dailyBackup();
 setInterval(dailyBackup, 6 * 60 * 60 * 1000).unref();

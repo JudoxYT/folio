@@ -613,6 +613,7 @@ function HistoryModal() {
     <Modal title="Versiegeschiedenis" onClose={() => patchState({ modal: null })}>
       {!list && <p className="vs-help">Laden…</p>}
       {list && !list.length && <p className="vs-help">Nog geen eerdere versies. Er wordt automatisch een versie bewaard bij publiceren en tijdens het werken (hooguit eens per 2 minuten).</p>}
+      {list && !!list.length && <p className="vs-help">De laatste 10 publicaties en daarnaast de laatste 20 tussenversies blijven bewaard. Is er niets veranderd, dan komt er geen dubbele versie bij.</p>}
       <div className="vs-list">
         {list?.map((r) => (
           <div key={r.id} className="vs-list-item">
